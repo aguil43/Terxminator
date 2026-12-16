@@ -1,0 +1,44 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "dev.terxminator.app"
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    defaultConfig {
+        applicationId = "dev.terxminator.app"
+        minSdk = 28
+        // Con targetSdk 37 conectar a hosts de la LAN exige el permiso ACCESS_LOCAL_NETWORK:
+        // subirlo implica pedir ese permiso en tiempo de ejecución.
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging {
+        resources.excludes += setOf(
+            "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+            "META-INF/{LICENSE,NOTICE,DEPENDENCIES}*",
+        )
+    }
+}
+
+dependencies {
+    implementation(project(":core:session"))
+    implementation(project(":core:data"))
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+    implementation(libs.activity.compose)
+    implementation(libs.core.ktx)
+    implementation(libs.documentfile)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.coroutines.android)
+    implementation(libs.termlib)
+}
