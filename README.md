@@ -4,16 +4,16 @@ Terminal SSH y gestor de archivos SFTP para tablets Android. El proyecto se desa
 
 ## Estado actual
 
-**Fase 1 (base de conexión): escrita, en validación.** El código todavía no se ha compilado ni se han
-ejecutado los tests, así que la primera compilación puede necesitar ajustes.
+**Fase 1 (base de conexión): en validación.** El proyecto compila y genera el APK de depuración. Los 6
+tests de la capa de red pasan contra un servidor SSH embebido. Falta probar la app en una tablet real.
 
 | Requisito | Estado |
 |---|---|
-| Perfiles SSH con contraseña o llave privada | Escrito |
-| Shell interactiva con emulador de terminal | Escrito |
-| Explorar, subir, descargar y borrar por SFTP, incluidas carpetas | Escrito |
-| Reconexión automática | Escrito, sin tests |
-| Conservar conexiones al girar o redimensionar | Escrito, sin probar en dispositivo |
+| Perfiles SSH con contraseña o llave privada | Compila; contraseña probada en la capa de red, llave sin tests |
+| Shell interactiva con emulador de terminal | Compila; shell probada en la capa de red |
+| Explorar, subir, descargar y borrar por SFTP, incluidas carpetas | Compila; probado en la capa de red |
+| Reconexión automática | Compila, sin tests |
+| Conservar conexiones al girar o redimensionar | Compila, sin probar en dispositivo |
 | Entrada con Microsoft SwiftKey | Delegada en termlib, sin probar |
 | Varias sesiones abiertas | Sí, pero se muestra una cada vez |
 | Ventanas en cascada | Pendiente |
@@ -102,7 +102,6 @@ primer plano mientras haya sesiones abiertas.
 - Las transferencias se cancelan si se cierra la pantalla de la app.
 - No se pueden borrar llaves importadas desde la interfaz.
 - Crear carpetas y renombrar existen en `SftpSession`, pero no en la interfaz.
-- El repositorio no incluye todavía el script `gradlew`.
 
 ## Decisiones pendientes
 
@@ -118,10 +117,10 @@ primer plano mientras haya sesiones abiertas.
    pero no un dispositivo.
 4. Conecta una tablet con depuración USB, o crea un emulador, y ejecuta la configuración `app`.
 
-Para usar también la terminal, ejecuta una vez la tarea `wrapper` desde el panel Gradle. Después, con
-`JAVA_HOME` apuntando a un JDK 17 o posterior:
+Desde la terminal, con `JAVA_HOME` apuntando a un JDK 17 o posterior y `ANDROID_HOME` al SDK:
 
 ```bash
 ./gradlew :core:ssh:test
-./gradlew :app:installDebug
+./gradlew :app:assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:installDebug    # con la tablet conectada
 ```
