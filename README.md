@@ -1,0 +1,127 @@
+# Terxminator
+
+Terminal SSH y gestor de archivos SFTP para tablets Android. El proyecto se desarrolla por fases.
+
+## Estado actual
+
+**Fase 1 (base de conexión): escrita, en validación.** El código todavía no se ha compilado ni se han
+ejecutado los tests, así que la primera compilación puede necesitar ajustes.
+
+| Requisito | Estado |
+|---|---|
+| Perfiles SSH con contraseña o llave privada | Escrito |
+| Shell interactiva con emulador de terminal | Escrito |
+| Explorar, subir, descargar y borrar por SFTP, incluidas carpetas | Escrito |
+| Reconexión automática | Escrito, sin tests |
+| Conservar conexiones al girar o redimensionar | Escrito, sin probar en dispositivo |
+| Entrada con Microsoft SwiftKey | Delegada en termlib, sin probar |
+| Varias sesiones abiertas | Sí, pero se muestra una cada vez |
+| Ventanas en cascada | Pendiente |
+| Barra de teclas (Esc, Ctrl, Tab, flechas) | Pendiente |
+
+## Datos técnicos
+
+| | |
+|---|---|
+| Lenguaje e interfaz | Kotlin 2.4.21, Jetpack Compose (BOM 2026.12.00), Material 3 |
+| Android mínimo | 9 (API 28) |
+| `targetSdk` / `compileSdk` | 36 / 37.1 |
+| Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
+| Identificador | `dev.terxminator.app`, versión 0.1.0 |
+
+### Librerías principales
+
+Todas las versiones están en `gradle/libs.versions.toml`.
+
+| Librería | Versión | Uso |
+|---|---|---|
+| `org.connectbot:termlib` | 0.4.0 | Emulador de terminal (libvterm) con componente Compose |
+| `com.hierynomus:sshj` | 0.50.0 | Protocolo SSH y SFTP |
+| `org.bouncycastle:bcprov` y `bcpkix` | 1.87 | Criptografía que necesita sshj |
+| `androidx.room` | 2.8.5 | Base de datos local (con KSP 2.3.15) |
+| `kotlinx-coroutines` | 1.11.0 | Concurrencia y estado |
+| `androidx.documentfile` | 1.1.0 | Acceso a archivos con el selector del sistema |
+| `org.apache.sshd` (MINA) | 2.20.1 | Servidor SSH embebido, solo en tests |
+
+## Arquitectura
+
+```
+:app ──► :core:session ──► :core:ssh
+  └────► :core:data ─────────┘
+```
+
+| Módulo | Tipo | Contenido |
+|---|---|---|
+| `core/ssh` | Kotlin puro | Conexión, autenticación, claves de host, shell, SFTP y reconexión |
+| `core/session` | Kotlin puro | Estado de cada sesión y `SessionManager` |
+| `core/data` | Android | Perfiles, llaves y hosts conocidos; cifrado de secretos |
+| `app` | Android | Interfaz, servicio en primer plano y adaptadores |
+
+Clases por las que empezar a leer:
+
+- `SshConnector`: abre y autentica una conexión.
+- `SshLink`: la vigila y decide cuándo reintentar.
+- `TerminalSession`: une la conexión con el emulador y publica el estado de la sesión.
+- `SftpSession`: operaciones y transferencias de archivos.
+- `TermlibBackend`: adaptador que conecta la sesión con termlib.
+
+Las sesiones pertenecen al proceso (`TerxApp`), no a la pantalla. Al girar la tablet se recrea la
+interfaz, pero la conexión y el contenido del terminal siguen vivos. `SessionService` mantiene la app en
+primer plano mientras haya sesiones abiertas.
+
+## Cómo se aplicaron las instrucciones
+
+1. **No crear un emulador propio.** Se usa termlib. Se prefirió al de Termux porque este está pensado
+   para procesos locales y habría que modificarlo para alimentarlo desde SSH.
+2. **Separar red, estado e interfaz.** Cada capa es un módulo. La red y el estado no dependen de Android,
+   por lo que se pueden probar en un PC.
+3. **Entrada de texto.** termlib ya trata el texto en composición y las pulsaciones duplicadas de algunos
+   teclados. Queda comprobarlo con SwiftKey. La barra de teclas no forma parte de esta fase.
+4. **Conservar conexiones.** Los cambios de tamaño solo se notifican al servidor.
+
+### Decisiones añadidas en esta fase
+
+- **Claves de host:** la primera conexión pide confirmar la huella SHA-256. Si la clave cambia, se bloquea.
+- **Secretos:** contraseñas, llaves y passphrases se cifran con AES-GCM y una clave de Android Keystore.
+  No se incluyen en copias de seguridad.
+- **Reconexión:** solo tras un corte de red, hasta 10 intentos con esperas de 1 a 30 segundos. Un fallo en
+  la primera conexión, de autenticación o de clave de host no se reintenta.
+- **Detección de cortes:** señal cada 15 segundos; se da por perdida tras 3 sin respuesta.
+- **Comando inicial por perfil:** al reconectar se abre una shell nueva. Con `tmux new -A -s main` se
+  recupera el trabajo anterior.
+- **Teclado sin conexión:** lo que se escribe durante un corte se descarta, para no ejecutarlo después.
+- **Transferencias:** no sobrescriben archivos. Los enlaces a carpetas se omiten para evitar ciclos y se
+  indican al terminar una descarga.
+- **`targetSdk` 36:** con 37, Android exige un permiso adicional para conectar con equipos de la red local.
+- **Interfaz mínima:** sirve para probar la fase y se sustituirá por las ventanas en cascada.
+
+### Limitaciones conocidas
+
+- sshj 0.50 desactiva algoritmos antiguos como `ssh-rsa`; un servidor muy viejo puede no conectar.
+- El formulario de perfil se cierra al girar la tablet.
+- Las transferencias se cancelan si se cierra la pantalla de la app.
+- No se pueden borrar llaves importadas desde la interfaz.
+- Crear carpetas y renombrar existen en `SftpSession`, pero no en la interfaz.
+- El repositorio no incluye todavía el script `gradlew`.
+
+## Decisiones pendientes
+
+- Aprobación de los módulos y librerías de la Fase 1.
+- Conexión SSH independiente por ventana (implementación actual) o compartida entre ventanas del mismo
+  perfil. Se decidirá después de las pruebas y antes de la Fase 2.
+
+## Ejecutar el proyecto
+
+1. Instala la versión estable más reciente de Android Studio, compatible con AGP 9.5.
+2. Abre esta carpeta, espera a que termine la sincronización e instala el SDK 37.1 si lo solicita.
+3. Ejecuta los tests de red: clic derecho en `core/ssh/src/test` → **Run Tests**. Necesitan Linux o macOS,
+   pero no un dispositivo.
+4. Conecta una tablet con depuración USB, o crea un emulador, y ejecuta la configuración `app`.
+
+Para usar también la terminal, ejecuta una vez la tarea `wrapper` desde el panel Gradle. Después, con
+`JAVA_HOME` apuntando a un JDK 17 o posterior:
+
+```bash
+./gradlew :core:ssh:test
+./gradlew :app:installDebug
+```
