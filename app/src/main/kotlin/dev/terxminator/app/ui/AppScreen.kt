@@ -43,6 +43,7 @@ fun AppScreen(model: AppViewModel = viewModel()) {
     val selectedId by model.selected.collectAsStateWithLifecycle()
     val files by model.files.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
+    var showLog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ProfileDraft?>(null) }
     val selected = sessions.firstOrNull { it.id == selectedId }
 
@@ -56,7 +57,9 @@ fun AppScreen(model: AppViewModel = viewModel()) {
             items(profiles, key = { "p${it.id}" }) { profile ->
                 ProfileRow(profile, onOpen = { model.open(profile) }, onEdit = { editing = ProfileDraft(profile) })
             }
-            item { Header("Sesiones") { } }
+            item {
+                Header("Sesiones") { TextButton(onClick = { showLog = true }) { Text("Registro") } }
+            }
             items(sessions, key = { "s${it.id}" }) { session ->
                 SessionRow(session, session.id == selectedId, { model.select(session.id) }, { model.close(session) })
             }
@@ -76,6 +79,7 @@ fun AppScreen(model: AppViewModel = viewModel()) {
     }
 
     editing?.let { draft -> ProfileEditor(draft.profile, model, onClose = { editing = null }) }
+    if (showLog) DiagnosticsDialog(onClose = { showLog = false })
     message?.let {
         AlertDialog(
             onDismissRequest = model::dismissMessage,
@@ -139,6 +143,7 @@ private fun SessionPane(session: TerminalSession, model: AppViewModel) {
             keyboardEnabled = true,
         )
     }
+    if (state is SessionState.Online) HuaweiNotice()
     when (val failure = (state as? SessionState.Failed)?.failure) {
         is SshFailure.HostKeyUnknown -> AlertDialog(
             onDismissRequest = { },

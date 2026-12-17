@@ -14,7 +14,7 @@ tests de red y de sesión pasan, con un servidor SSH embebido. La app se está p
 | Explorar, subir, descargar y borrar por SFTP, incluidas carpetas | Compila; probado en la capa de red |
 | Reconexión automática | Confirmada en la tablet tras perder WiFi o Tailscale |
 | Conservar conexiones al girar o redimensionar | Confirmado en la tablet |
-| Conservar conexiones en segundo plano | **Falla:** al volver a la app la sesión se reinicia |
+| Conservar conexiones en segundo plano | Confirmado en la tablet; en Huawei requiere un ajuste (ver abajo) |
 | Entrada con Microsoft SwiftKey | Confirmada en la tablet, acentos incluidos |
 | Varias sesiones abiertas | Sí, pero se muestra una cada vez |
 | Ventanas en cascada | Pendiente |
@@ -99,6 +99,21 @@ primer plano mientras haya sesiones abiertas.
   indican al terminar una descarga.
 - **`targetSdk` 36:** con 37, Android exige un permiso adicional para conectar con equipos de la red local.
 - **Interfaz mínima:** sirve para probar la fase y se sustituirá por las ventanas en cascada.
+
+- **Registro:** el botón «Registro» muestra los últimos eventos de red, sesiones y segundo plano. Solo está
+  en memoria y se puede copiar; puede incluir nombres de servidores.
+
+### Segundo plano en Huawei
+
+Comprobado en una HUAWEI SLG-W09 con Android 12: el sistema congela la app unos 2 segundos después de
+salir de ella y corta sus conexiones (`Software caused connection abort`). Ni el servicio en primer plano
+ni la exención de batería de Android lo evitan. Hay que ajustarlo a mano:
+
+1. **Ajustes > Batería > Inicio de aplicaciones**.
+2. Desactivar la gestión automática de Terxminator.
+3. Activar las tres opciones, incluida «Ejecutar en segundo plano».
+
+La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 
 ### Limitaciones conocidas
 

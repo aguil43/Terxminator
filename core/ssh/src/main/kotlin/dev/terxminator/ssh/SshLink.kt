@@ -71,7 +71,7 @@ class SshLink(
                 val connection =
                     connector.connect(profile.host, profile.port, profile.username, credentials())
                 val connectedAt = System.nanoTime()
-                try {
+                val reason = try {
                     everConnected = true
                     _state.value = LinkState.Connected(connection)
                     connection.awaitDisconnect()
@@ -79,7 +79,7 @@ class SshLink(
                     connection.close()
                 }
                 if ((System.nanoTime() - connectedAt) / 1_000_000 >= policy.stableAfterMs) attempt = 0
-                "Conexión perdida"
+                "Conexión perdida: $reason"
             } catch (e: IOException) {
                 val failure = e as? SshFailure ?: SshFailure.Unexpected(e)
                 if (!everConnected || !failure.retryable) {

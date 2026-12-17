@@ -27,7 +27,7 @@ class SshConnector(
             val client = SSHClient(config).apply {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 timeout = keepAliveSeconds * 1_000
-                socketFactory = SilenceDetectingSocketFactory((KEEPALIVE_MAX_MISSED + 1) * keepAliveSeconds * 1_000L)
+                socketFactory = SilenceDetectingSocketFactory(KEEPALIVE_MAX_MISSED + 1)
                 addHostKeyVerifier(verifier)
                 // Debe fijarse antes de connect(): ahí arranca el hilo de keep-alive.
                 (connection.keepAlive as? KeepAliveRunner)?.maxAliveCount = KEEPALIVE_MAX_MISSED

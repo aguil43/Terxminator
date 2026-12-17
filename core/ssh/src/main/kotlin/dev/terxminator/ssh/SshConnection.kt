@@ -26,17 +26,20 @@ class SshConnection internal constructor(
     private val client: SSHClient,
     private val io: CoroutineDispatcher,
 ) {
-    private val disconnected = CompletableDeferred<Unit>()
+    private val disconnected = CompletableDeferred<String>()
     private val sftpLock = Mutex()
     private var sftp: SftpSession? = null
 
     init {
-        client.transport.disconnectListener = DisconnectListener { _, _ -> disconnected.complete(Unit) }
+        client.transport.disconnectListener = DisconnectListener { reason, message ->
+            disconnected.complete(message?.takeIf { it.isNotBlank() } ?: reason.toString())
+        }
     }
 
     val isConnected: Boolean get() = client.isConnected && !disconnected.isCompleted
 
-    suspend fun awaitDisconnect() = disconnected.await()
+    /** Espera a que se pierda la conexión y devuelve el motivo. */
+    suspend fun awaitDisconnect(): String = disconnected.await()
 
     suspend fun openShell(size: TermSize, term: String = "xterm-256color"): ShellChannel = sshCall(io) {
         val session = client.startSession()
@@ -69,7 +72,7 @@ class SshConnection internal constructor(
             runCatching { client.disconnect() }
             limit.cancel()
         }
-        disconnected.complete(Unit)
+        disconnected.complete("Cerrada por la app")
     }
 
     private companion object { const val GOODBYE_TIMEOUT_MS = 2_000L }
@@ -78,7 +81,7 @@ class SshConnection internal constructor(
 class ShellChannel internal constructor(
     private val session: Session,
     private val shell: Session.Shell,
-    private val disconnected: Deferred<Unit>,
+    private val disconnected: Deferred<String>,
     private val io: CoroutineDispatcher,
 ) {
     /**
