@@ -4,19 +4,20 @@ Terminal SSH y gestor de archivos SFTP para tablets Android. El proyecto se desa
 
 ## Estado actual
 
-**Fase 1 (base de conexión): en validación.** El proyecto compila y genera el APK de depuración. Los
-tests de red y de sesión pasan, con un servidor SSH embebido. La app se está probando en una tablet real.
+**Versión 1.0.0: Fase 1 (base de conexión) concluida y aprobada** el 17 de diciembre de 2026, tras probarla
+en una tablet real (HUAWEI SLG-W09, Android 12). Los tests de red y de sesión pasan con un servidor SSH
+embebido.
 
 | Requisito | Estado |
 |---|---|
-| Perfiles SSH con contraseña o llave privada | Compila; contraseña y lectura de llaves probadas en la capa de red |
-| Shell interactiva con emulador de terminal | Compila; shell probada en la capa de red |
-| Explorar, subir, descargar y borrar por SFTP, incluidas carpetas | Compila; probado en la capa de red |
+| Perfiles SSH con contraseña o llave privada | Confirmado en la tablet |
+| Shell interactiva con emulador de terminal | Confirmado en la tablet |
+| Explorar, subir, descargar y borrar por SFTP, incluidas carpetas | Confirmado en la tablet |
 | Reconexión automática | Confirmada en la tablet tras perder WiFi o Tailscale |
 | Conservar conexiones al girar o redimensionar | Confirmado en la tablet |
 | Conservar conexiones en segundo plano | Confirmado en la tablet; en Huawei requiere un ajuste (ver abajo) |
 | Entrada con Microsoft SwiftKey | Confirmada en la tablet, acentos incluidos |
-| Varias sesiones abiertas | Sí, pero se muestra una cada vez |
+| Varias sesiones abiertas | Confirmado en la tablet con dos; se muestra una cada vez |
 | Ventanas en cascada | Pendiente |
 | Barra de teclas (Esc, Ctrl, Tab, flechas) | Pendiente |
 
@@ -28,7 +29,7 @@ tests de red y de sesión pasan, con un servidor SSH embebido. La app se está p
 | Android mínimo | 9 (API 28) |
 | `targetSdk` / `compileSdk` | 36 / 37.1 |
 | Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
-| Identificador | `dev.terxminator.app`, versión 0.1.0 |
+| Identificador | `dev.terxminator.app`, versión 1.0.0 |
 
 ### Librerías principales
 
@@ -126,9 +127,8 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 
 ## Decisiones pendientes
 
-- Aprobación de los módulos y librerías de la Fase 1.
 - Conexión SSH independiente por ventana (implementación actual) o compartida entre ventanas del mismo
-  perfil. Se decidirá después de las pruebas y antes de la Fase 2.
+  perfil. Se decidirá antes de la Fase 2.
 
 ## Ejecutar el proyecto
 
