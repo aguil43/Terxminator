@@ -4,17 +4,18 @@ Terminal SSH y gestor de archivos SFTP para tablets Android. El proyecto se desa
 
 ## Estado actual
 
-**Fase 1 (base de conexión): en validación.** El proyecto compila y genera el APK de depuración. Los 6
-tests de la capa de red pasan contra un servidor SSH embebido. Falta probar la app en una tablet real.
+**Fase 1 (base de conexión): en validación.** El proyecto compila y genera el APK de depuración. Los
+tests de red y de sesión pasan, con un servidor SSH embebido. La app se está probando en una tablet real.
 
 | Requisito | Estado |
 |---|---|
-| Perfiles SSH con contraseña o llave privada | Compila; contraseña probada en la capa de red, llave sin tests |
+| Perfiles SSH con contraseña o llave privada | Compila; contraseña y lectura de llaves probadas en la capa de red |
 | Shell interactiva con emulador de terminal | Compila; shell probada en la capa de red |
 | Explorar, subir, descargar y borrar por SFTP, incluidas carpetas | Compila; probado en la capa de red |
-| Reconexión automática | Compila, sin tests |
-| Conservar conexiones al girar o redimensionar | Compila, sin probar en dispositivo |
-| Entrada con Microsoft SwiftKey | Delegada en termlib, sin probar |
+| Reconexión automática | Confirmada en la tablet tras perder WiFi o Tailscale |
+| Conservar conexiones al girar o redimensionar | Confirmado en la tablet |
+| Conservar conexiones en segundo plano | **Falla:** al volver a la app la sesión se reinicia |
+| Entrada con Microsoft SwiftKey | Confirmada en la tablet, acentos incluidos |
 | Varias sesiones abiertas | Sí, pero se muestra una cada vez |
 | Ventanas en cascada | Pendiente |
 | Barra de teclas (Esc, Ctrl, Tab, flechas) | Pendiente |
@@ -84,9 +85,13 @@ primer plano mientras haya sesiones abiertas.
 - **Claves de host:** la primera conexión pide confirmar la huella SHA-256. Si la clave cambia, se bloquea.
 - **Secretos:** contraseñas, llaves y passphrases se cifran con AES-GCM y una clave de Android Keystore.
   No se incluyen en copias de seguridad.
-- **Reconexión:** solo tras un corte de red, hasta 10 intentos con esperas de 1 a 30 segundos. Un fallo en
-  la primera conexión, de autenticación o de clave de host no se reintenta.
-- **Detección de cortes:** señal cada 15 segundos; se da por perdida tras 3 sin respuesta.
+- **Reconexión:** tras un corte de red se reintenta sin límite, con esperas de 1 a 30 segundos, hasta que
+  vuelva la red o se cierre la sesión. Al volver una red física se reintenta al momento, también con VPN. Un
+  fallo en la primera conexión, de autenticación o de clave de host no se reintenta.
+- **Detección de cortes:** señal cada 15 segundos; tras unos 60 segundos sin recibir nada se da por perdida.
+- **Llaves:** se comprueban al importarlas, para avisar entonces de una passphrase o un archivo incorrectos.
+- **Acentos:** `´` y `¨` se retienen hasta la siguiente pulsación, porque SwiftKey los envía sueltos antes
+  de la letra acentuada.
 - **Comando inicial por perfil:** al reconectar se abre una shell nueva. Con `tmux new -A -s main` se
   recupera el trabajo anterior.
 - **Teclado sin conexión:** lo que se escribe durante un corte se descarta, para no ejecutarlo después.
@@ -97,6 +102,7 @@ primer plano mientras haya sesiones abiertas.
 
 ### Limitaciones conocidas
 
+- En vertical, el contenido se sale del borde. Se tratará cuando la barra lateral se pueda cerrar.
 - sshj 0.50 desactiva algoritmos antiguos como `ssh-rsa`; un servidor muy viejo puede no conectar.
 - El formulario de perfil se cierra al girar la tablet.
 - Las transferencias se cancelan si se cierra la pantalla de la app.

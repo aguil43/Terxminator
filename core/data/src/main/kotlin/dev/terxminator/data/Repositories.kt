@@ -7,6 +7,7 @@ import dev.terxminator.ssh.HostKeyStore
 import dev.terxminator.ssh.ProfileAuth
 import dev.terxminator.ssh.SshCredentials
 import dev.terxminator.ssh.SshProfile
+import dev.terxminator.ssh.checkPrivateKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -90,8 +91,10 @@ class ProfileRepository internal constructor(
 class KeyRepository internal constructor(private val dao: KeyDao, private val cipher: SecretCipher) {
     val keys: Flow<List<StoredKey>> = dao.observe().map { rows -> rows.map { StoredKey(it.id, it.label) } }
 
+    /** Comprueba la llave antes de guardarla, para avisar aquí y no al conectar. */
     suspend fun import(label: String, pem: ByteArray, passphrase: CharArray?): Long =
         withContext(Dispatchers.IO) {
+            checkPrivateKey(pem.decodeToString(), passphrase)
             dao.insert(
                 KeyEntity(
                     id = 0,

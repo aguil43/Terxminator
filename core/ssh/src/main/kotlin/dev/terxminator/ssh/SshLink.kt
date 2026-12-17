@@ -20,7 +20,6 @@ sealed interface LinkState {
 }
 
 data class ReconnectPolicy(
-    val maxAttempts: Int = 10,
     val initialDelayMs: Long = 1_000,
     val maxDelayMs: Long = 30_000,
     /** Una conexión debe durar esto para reiniciar el contador; evita bucles si cae al instante. */
@@ -31,8 +30,9 @@ data class ReconnectPolicy(
 }
 
 /**
- * Mantiene viva la conexión de una sesión. Solo reintenta cortes de red posteriores a una conexión
- * correcta: un fallo inicial, de autenticación o de clave de host requiere al usuario.
+ * Mantiene viva la conexión de una sesión. Tras una conexión correcta, los cortes de red se reintentan
+ * hasta que se cierre la sesión: no se sabe cuánto tardará en volver la red. Un fallo inicial, de
+ * autenticación o de clave de host requiere al usuario.
  */
 class SshLink(
     private val connector: SshConnector,
@@ -46,6 +46,7 @@ class SshLink(
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var job: Job? = null
+    @Volatile private var everConnected = false
 
     @Synchronized
     fun start() {
@@ -62,10 +63,10 @@ class SshLink(
     }
 
     private suspend fun supervise() {
-        var everConnected = false
         var attempt = 0
         while (true) {
             _state.value = LinkState.Connecting
+            wake.tryReceive() // un aviso que llegue durante el intento sí cuenta para el siguiente
             val cause: String = try {
                 val connection =
                     connector.connect(profile.host, profile.port, profile.username, credentials())
@@ -81,21 +82,17 @@ class SshLink(
                 "Conexión perdida"
             } catch (e: IOException) {
                 val failure = e as? SshFailure ?: SshFailure.Unexpected(e)
-                if (!everConnected || !failure.retryable || attempt >= policy.maxAttempts) {
+                if (!everConnected || !failure.retryable) {
                     _state.value = LinkState.Failed(failure)
                     return
                 }
                 failure.message.orEmpty()
             }
-            if (attempt >= policy.maxAttempts) {
-                _state.value = LinkState.Failed(SshFailure.Network(IOException(cause)))
-                return
-            }
             attempt++
             val delayMs = policy.delayFor(attempt)
             _state.value = LinkState.WaitingToRetry(attempt, delayMs, cause)
-            wake.tryReceive() // descarta avisos anteriores a este corte
-            withTimeoutOrNull(delayMs) { wake.receive() }
+            // Ha vuelto la red: los siguientes intentos, si hacen falta, vuelven a ser seguidos.
+            if (withTimeoutOrNull(delayMs) { wake.receive() } != null) attempt = 0
         }
     }
 }

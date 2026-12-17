@@ -8,4 +8,8 @@ java {
 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
-dependencies { api(project(":core:ssh")) }
+dependencies {
+    api(project(":core:ssh"))
+
+    testImplementation(libs.junit)
+}

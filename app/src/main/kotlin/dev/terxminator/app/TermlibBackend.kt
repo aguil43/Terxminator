@@ -1,5 +1,6 @@
 package dev.terxminator.app
 
+import dev.terxminator.session.DeadAccentFilter
 import dev.terxminator.session.TerminalBackend
 import dev.terxminator.ssh.TermSize
 import org.connectbot.terminal.TerminalEmulator
@@ -11,7 +12,7 @@ class TermlibBackend(
     onResize: (TermSize) -> Unit,
 ) : TerminalBackend {
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
-        onKeyboardInput = onInput,
+        onKeyboardInput = DeadAccentFilter(onInput)::accept,
         onResize = { onResize(TermSize(cols = it.columns, rows = it.rows)) },
     )
 

@@ -73,7 +73,7 @@ fun ProfileEditor(initial: SshProfile?, model: AppViewModel, onClose: () -> Unit
                     val option = ProfileAuth.Key(key.id)
                     Choice("Llave: ${key.label}", auth == option) { auth = option }
                 }
-                Field("Passphrase de la llave a importar (opcional)", passphrase, KeyboardType.Password) { passphrase = it }
+                Field("Passphrase de la llave (escríbela antes de importar)", passphrase, KeyboardType.Password) { passphrase = it }
                 TextButton(onClick = { importKey.launch(arrayOf("*/*")) }) { Text("Importar llave privada") }
             }
         },

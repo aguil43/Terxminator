@@ -15,7 +15,7 @@ sealed class SshFailure(message: String, cause: Throwable? = null) : IOException
     class HostKeyChanged(val key: HostKey) : SshFailure("La clave del host ha cambiado: ${key.fingerprint}")
 
     class AuthenticationFailed(cause: Throwable) : SshFailure("Autenticación rechazada", cause)
-    class InvalidKey(cause: Throwable) : SshFailure("Llave privada o passphrase no válida", cause)
+    class InvalidKey(message: String, cause: Throwable) : SshFailure(message, cause)
     class Network(cause: Throwable) : SshFailure(cause.message ?: cause.javaClass.simpleName, cause)
     /** El servidor rechazó una operación SFTP: permisos, ruta inexistente, etc. */
     class Sftp(cause: Throwable) : SshFailure(cause.message ?: "Error SFTP", cause)
