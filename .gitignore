@@ -6,3 +6,6 @@ build/
 local.properties
 *.jks
 *.keystore
+
+# Notas locales
+docs/resumen-v1.0.0.md
