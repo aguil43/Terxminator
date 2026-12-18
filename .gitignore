@@ -8,4 +8,4 @@ local.properties
 *.keystore
 
 # Notas locales
-docs/resumen-v1.0.0.md
+docs/resumen-v*.md
