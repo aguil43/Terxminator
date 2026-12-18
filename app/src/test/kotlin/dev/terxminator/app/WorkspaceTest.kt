@@ -3,70 +3,110 @@ package dev.terxminator.app
 import dev.terxminator.app.WindowContent.Files
 import dev.terxminator.app.WindowContent.Terminal
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkspaceTest {
-    private val workspace = Workspace().apply { area = WorkspaceArea(1280f, 720f) }
-    private val windows get() = workspace.windows.value
-    private fun window(content: WindowContent) = windows.first { it.content == content }
+    private val workspace = Workspace()
+    private val layout get() = workspace.layout.value
+    private val order get() = layout.windows.map { it.content.sessionId }
+    private fun id(session: Long) = layout.windows.first { it.content == Terminal(session) }.id
+    private fun open(vararg sessions: Long) = sessions.forEach { workspace.open(Terminal(it)) }
+    private fun frames(sideBySide: Boolean = true) =
+        layout.tiles(sideBySide).associate { it.window.content.sessionId to it.frame }
 
-    @Test fun `las ventanas nuevas se abren en cascada y enfocadas`() {
-        workspace.open(Terminal(1))
-        workspace.open(Terminal(2))
-        assertEquals(Terminal(2), windows.focused?.content)
-        assertTrue(window(Terminal(2)).frame.x > window(Terminal(1)).frame.x)
-        assertTrue(window(Terminal(2)).frame.y > window(Terminal(1)).frame.y)
+    @Test fun `una sola ventana ocupa todo`() {
+        open(1)
+        assertEquals(mapOf(1L to FractionRect.FULL), frames())
     }
 
-    @Test fun `abrir lo que ya esta abierto lo trae al frente y lo restaura`() {
-        workspace.open(Terminal(1))
-        workspace.open(Terminal(2))
-        workspace.minimize(window(Terminal(1)).id)
-        workspace.open(Terminal(1))
-        assertEquals(2, windows.size)
-        assertEquals(Terminal(1), windows.focused?.content)
-        assertFalse(window(Terminal(1)).minimized)
+    @Test fun `la principal va a la izquierda y el resto se reparte la pila`() {
+        open(1, 2, 3)
+        assertEquals(
+            mapOf(
+                1L to FractionRect(0f, 0f, 0.5f, 1f),
+                2L to FractionRect(0.5f, 0f, 0.5f, 0.5f),
+                3L to FractionRect(0.5f, 0.5f, 0.5f, 0.5f),
+            ),
+            frames(),
+        )
     }
 
-    @Test fun `al minimizar el foco pasa a la siguiente visible`() {
-        workspace.open(Terminal(1))
-        workspace.open(Terminal(2))
-        workspace.minimize(window(Terminal(2)).id)
-        assertEquals(Terminal(1), windows.focused?.content)
-        workspace.minimize(window(Terminal(1)).id)
-        assertNull(windows.focused)
+    @Test fun `en vertical la principal va arriba y la pila debajo`() {
+        open(1, 2, 3)
+        assertEquals(FractionRect(0f, 0f, 1f, 0.5f), frames(sideBySide = false)[1])
+        assertEquals(FractionRect(0.5f, 0.5f, 0.5f, 0.5f), frames(sideBySide = false)[3])
     }
 
-    @Test fun `una ventana no sale del area ni baja del minimo`() {
-        workspace.open(Terminal(1))
-        val id = window(Terminal(1)).id
-        workspace.setFrame(id, FractionRect(5f, -3f, 0.01f, 0.01f))
-        val frame = window(Terminal(1)).frame
-        assertEquals(320f / 1280f, frame.width, 0.001f)
-        assertEquals(200f / 720f, frame.height, 0.001f)
-        assertEquals(1f, frame.x + frame.width, 0.001f)
-        assertEquals(0f, frame.y, 0.001f)
+    @Test fun `una ventana nueva entra tras la enfocada y enfocar no cambia el orden`() {
+        open(1, 2)
+        workspace.focus(id(1))
+        assertEquals(listOf(1L, 2L), order)
+        open(3)
+        assertEquals(listOf(1L, 3L, 2L), order)
+        assertEquals(Terminal(3), layout.focused?.content)
+        open(2) // ya abierta
+        assertEquals(listOf(1L, 3L, 2L), order)
+        assertEquals(Terminal(2), layout.focused?.content)
     }
 
-    @Test fun `en un area menor que el minimo ocupa toda el area`() =
-        assertEquals(FractionRect.FULL, WorkspaceArea(200f, 100f).fit(FractionRect(0.5f, 0.5f, 0.2f, 0.2f)))
+    @Test fun `minimizar cede el espacio y restaurar devuelve a su sitio`() {
+        open(1, 2, 3)
+        workspace.minimize(id(1))
+        assertEquals(setOf(2L, 3L), frames().keys)
+        assertEquals(0f, frames().getValue(2).x, 0f)
+        workspace.focus(id(1))
+        assertEquals(listOf(1L, 2L, 3L), order)
+        assertEquals(0f, frames().getValue(1).x, 0f)
+    }
 
-    @Test fun `en pantallas estrechas se abren maximizadas y se pueden restaurar`() {
-        workspace.area = WorkspaceArea(600f, 1000f)
-        workspace.open(Terminal(1))
-        assertTrue(window(Terminal(1)).maximized)
-        workspace.toggleMaximized(window(Terminal(1)).id)
-        assertFalse(window(Terminal(1)).maximized)
+    @Test fun `al quitar la enfocada el foco pasa a una vecina`() {
+        open(1, 2, 3)
+        workspace.focus(id(2))
+        workspace.close(id(2))
+        assertEquals(Terminal(3), layout.focused?.content)
+        workspace.minimize(id(3))
+        assertEquals(Terminal(1), layout.focused?.content)
+        workspace.minimize(id(1))
+        assertNull(layout.focused)
+    }
+
+    @Test fun `maximizada solo se ve la enfocada`() {
+        open(1, 2, 3)
+        workspace.toggleMaximized(id(1))
+        assertEquals(mapOf(1L to FractionRect.FULL), frames())
+        workspace.focus(id(2))
+        assertEquals(mapOf(2L to FractionRect.FULL), frames())
+        workspace.toggleMaximized(id(2))
+        assertEquals(3, frames().size)
+    }
+
+    @Test fun `intercambiar cambia las ventanas de sitio, no el tamano de los sitios`() {
+        open(1, 2, 3)
+        workspace.setStackShare(id(2), id(3), 0.7f)
+        val before = frames()
+        workspace.swap(id(1), id(3))
+        assertEquals(before.getValue(1), frames().getValue(3))
+        assertEquals(before.getValue(3), frames().getValue(1))
+    }
+
+    @Test fun `las separaciones respetan un minimo y no afectan a las demas`() {
+        open(1, 2, 3, 4)
+        val last = frames().getValue(4).height
+        workspace.setStackShare(id(2), id(3), 0.4f)
+        assertEquals(0.4f, frames().getValue(2).height, 0.001f)
+        assertEquals(last, frames().getValue(4).height, 0.001f)
+        workspace.setStackShare(id(2), id(3), -1f)
+        assertEquals(0.15f, frames().getValue(2).height, 0.001f)
+        workspace.setMainRatio(2f)
+        assertEquals(0.85f, frames().getValue(1).width, 0.001f)
     }
 
     @Test fun `cerrar una sesion cierra su terminal y sus archivos`() {
-        workspace.open(Terminal(1))
+        open(1)
         workspace.open(Files(1))
-        workspace.open(Terminal(2))
+        open(2)
         workspace.closeSession(1)
-        assertEquals(listOf<WindowContent>(Terminal(2)), windows.map { it.content })
+        assertEquals(listOf(2L), order)
     }
 }

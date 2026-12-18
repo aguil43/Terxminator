@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.terxminator.app.AppViewModel
-import dev.terxminator.app.focused
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.hostKeys
@@ -47,7 +46,7 @@ private val WIDE = 1000.dp
 @Composable
 fun AppScreen(model: AppViewModel = viewModel()) {
     val sessions by model.sessions.collectAsStateWithLifecycle()
-    val windows by model.workspace.windows.collectAsStateWithLifecycle()
+    val layout by model.workspace.layout.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
     var showLog by remember { mutableStateOf(false) }
 
@@ -63,7 +62,7 @@ fun AppScreen(model: AppViewModel = viewModel()) {
         val sidebar = @Composable { modifier: Modifier ->
             Sidebar(
                 model = model,
-                selectedId = windows.focused?.content?.sessionId,
+                selectedId = layout.focused?.content?.sessionId,
                 // En vertical el cajón tapa el terminal: se cierra al elegir una sesión.
                 onChosen = { if (!wide) closeDrawer() },
                 onShowLog = { showLog = true },
