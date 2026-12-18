@@ -8,7 +8,7 @@ import org.connectbot.terminal.ModifierManager
 enum class StickyState { OFF, ONCE, LOCKED }
 
 /** Ctrl y Alt de la barra de teclas. termlib los aplica también a lo que se escribe con el teclado. */
-class StickyModifiers : ModifierManager {
+class StickyModifiers(private val onInputProcessed: () -> Unit = {}) : ModifierManager {
     var ctrl by mutableStateOf(StickyState.OFF)
     var alt by mutableStateOf(StickyState.OFF)
 
@@ -16,8 +16,9 @@ class StickyModifiers : ModifierManager {
     override fun isAltActive() = alt != StickyState.OFF
     override fun isShiftActive() = false
 
-    /** termlib lo llama después de cada tecla enviada. */
+    /** termlib lo llama después de cada tecla o texto enviado, en el mismo instante. */
     override fun clearTransients() {
+        onInputProcessed()
         if (ctrl == StickyState.ONCE) ctrl = StickyState.OFF
         if (alt == StickyState.ONCE) alt = StickyState.OFF
     }

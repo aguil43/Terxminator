@@ -37,7 +37,11 @@ class MainActivity : ComponentActivity() {
         val content = ComposeView(this).apply {
             setContent { MaterialTheme(colorScheme = darkColorScheme()) { Surface { AppScreen() } } }
         }
-        setContentView(KeyRoot(this) { InputTrace.physical(it); handleKey(it) }.apply { addView(content) })
+        val root = KeyRoot(this) {
+            InputTrace.physical(it)
+            handleKey(it).also { shortcut -> if (!shortcut) imeEchoes.onPhysicalKey(it) }
+        }
+        setContentView(root.apply { addView(content) })
         lifecycleScope.launch {
             (application as TerxApp).sessions.sessions.first { it.isNotEmpty() }
             askToRunInBackground()

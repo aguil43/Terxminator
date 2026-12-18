@@ -166,8 +166,8 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 
 ### Limitaciones conocidas
 
-- A veces las letras empiezan a salir dobles hasta reiniciar la app. Se está investigando; el registro
-  anota por dónde entra cada pulsación, sin guardar el texto.
+- Con teclado físico, SwiftKey a veces devuelve teclas que ya ha escrito y salían dobles. `ImeEchoFilter` las
+  descarta; falta confirmarlo en la tablet. El registro anota por dónde entra cada pulsación, sin el texto.
 - Al enfocar un terminal se abre siempre el teclado en pantalla; lo hace termlib.
 - Con el teclado en pantalla abierto y varias ventanas en horizontal, quedan bajas: conviene maximizar.
 - sshj 0.50 desactiva algoritmos antiguos como `ssh-rsa`; un servidor muy viejo puede no conectar.

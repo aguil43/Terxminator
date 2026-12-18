@@ -18,6 +18,9 @@ object InputTrace {
     /** Tecla que procesa termlib, sea física o enviada por el teclado en pantalla. */
     fun terminal(event: KeyEvent) = key("2 termlib", event)
 
+    /** La última tecla repetía lo que ya escribió el teclado en pantalla. */
+    fun discarded() = synchronized(this) { log("2 termlib DESCARTADA por repetida") }
+
     private fun key(stage: String, event: KeyEvent) {
         if (event.action == KeyEvent.ACTION_UP) return
         synchronized(this) {

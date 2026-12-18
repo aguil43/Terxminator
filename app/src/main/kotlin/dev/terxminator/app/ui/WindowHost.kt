@@ -53,6 +53,7 @@ import dev.terxminator.app.AppViewModel
 import dev.terxminator.app.Diagnostics
 import dev.terxminator.app.FractionRect
 import dev.terxminator.app.InputTrace
+import dev.terxminator.app.imeEchoes
 import dev.terxminator.app.TermlibBackend
 import dev.terxminator.app.Tile
 import dev.terxminator.app.TilingLayout
@@ -81,7 +82,7 @@ fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Mod
     val sideBySide = landscape != layout.flipped
     val tiles = layout.tiles(sideBySide)
     val focused = layout.focused
-    val modifiers = remember { StickyModifiers() }
+    val modifiers = remember { StickyModifiers(imeEchoes::onInputProcessed) }
 
     // termlib abre el teclado en cuanto un terminal lo tiene activo, y eso encoge el área. Solo
     // cambia de ventana al levantar el dedo, para que no ocurra a mitad de un arrastre.
@@ -281,7 +282,7 @@ private fun Window(
                     modifierManager = modifiers,
                     onInterceptKey = {
                         InputTrace.terminal(it.nativeKeyEvent)
-                        false
+                        imeEchoes.isEcho(it.nativeKeyEvent).also { echo -> if (echo) InputTrace.discarded() }
                     },
                     // El servidor recibe un solo tamaño, al soltar la separación.
                     resizeSuspended = resizing,
