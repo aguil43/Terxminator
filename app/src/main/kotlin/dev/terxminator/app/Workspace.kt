@@ -24,8 +24,6 @@ data class WindowState(
 
 /** Posición y tamaño como fracción del área (0..1). */
 data class FractionRect(val x: Float, val y: Float, val width: Float, val height: Float) {
-    fun contains(px: Float, py: Float) = px >= x && px < x + width && py >= y && py < y + height
-
     companion object { val FULL = FractionRect(0f, 0f, 1f, 1f) }
 }
 
@@ -136,6 +134,11 @@ class Workspace {
         if (visible.isEmpty()) return@update layout
         val current = visible.indexOfFirst { it.id == layout.focusedId }
         layout.copy(focusedId = visible[(current + step).mod(visible.size)].id)
+    }
+
+    /** Intercambia la ventana con la principal. */
+    fun makeMain(id: Long) {
+        _layout.value.visible.firstOrNull()?.let { swap(id, it.id) }
     }
 
     /** Intercambia el sitio de dos ventanas. */

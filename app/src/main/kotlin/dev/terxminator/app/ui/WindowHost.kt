@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -45,7 +46,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +53,7 @@ import dev.terxminator.app.AppViewModel
 import dev.terxminator.app.FractionRect
 import dev.terxminator.app.TermlibBackend
 import dev.terxminator.app.Tile
+import dev.terxminator.app.TilingLayout
 import dev.terxminator.app.WindowContent
 import dev.terxminator.app.WindowState
 import dev.terxminator.app.Workspace
@@ -65,9 +66,9 @@ import org.connectbot.terminal.Terminal
 private val GAP = 6.dp
 private val DIVIDER_TOUCH = 24.dp
 
-/** Las ventanas en mosaico, la franja de las que no se ven y la barra de teclas. */
+/** Las ventanas en mosaico, la franja de las que no se ven y la barra inferior. */
 @Composable
-fun WindowHost(model: AppViewModel, modifier: Modifier = Modifier) {
+fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Modifier) {
     val workspace = model.workspace
     val all by workspace.layout.collectAsStateWithLifecycle()
     val sessions by model.sessions.collectAsStateWithLifecycle()
@@ -91,7 +92,6 @@ fun WindowHost(model: AppViewModel, modifier: Modifier = Modifier) {
         }
     }
     var resizing by remember { mutableStateOf(false) }
-    var dropTarget by remember { mutableStateOf<Long?>(null) }
 
     Column(modifier) {
         BoxWithConstraints(
@@ -120,30 +120,15 @@ fun WindowHost(model: AppViewModel, modifier: Modifier = Modifier) {
             tiles.sortedBy { it.window.id }.forEach { tile ->
                 val id = tile.window.id
                 key(id) {
-                    val drag = rememberDrag(
-                        area,
-                        enabled = tiles.size > 1,
-                        onMove = { _, _, position ->
-                            val x = tile.frame.x + position.x / area.width.value
-                            val y = tile.frame.y + position.y / area.height.value
-                            dropTarget = tiles.firstOrNull { it.frame.contains(x, y) }?.window?.id?.takeIf { it != id }
-                        },
-                        onEnd = { completed ->
-                            dropTarget?.let { if (completed) workspace.swap(id, it) }
-                            dropTarget = null
-                        },
-                    )
                     Window(
                         window = tile.window,
                         session = byId.getValue(tile.window.content.sessionId),
                         model = model,
-                        maximized = layout.maximized,
-                        highlighted = id == focused?.id || id == dropTarget,
-                        dropTarget = id == dropTarget,
+                        // Con una sola ventana a la vista no hay nada que distinguir.
+                        highlighted = id == focused?.id && tiles.size > 1,
                         hasKeyboard = id == keyboardOwner,
                         resizing = resizing,
                         modifiers = modifiers,
-                        titleDrag = drag,
                         modifier = Modifier
                             .offset(area.width * tile.frame.x, area.height * tile.frame.y)
                             .size(area.width * tile.frame.width, area.height * tile.frame.height)
@@ -155,11 +140,29 @@ fun WindowHost(model: AppViewModel, modifier: Modifier = Modifier) {
         }
         val shown = tiles.mapTo(HashSet()) { it.window.id }
         HiddenStrip(layout.windows.filterNot { it.id in shown }, byId, onShow = workspace::focus)
-        val typing = focused?.content as? WindowContent.Terminal
-        if (typing != null) {
-            KeyBar((byId.getValue(typing.sessionId).backend as TermlibBackend).emulator, modifiers)
-        }
+        val session = focused?.let { byId.getValue(it.content.sessionId) }
+        BottomBar(
+            onMenu = onMenu,
+            emulator = (session?.backend as? TermlibBackend)?.emulator?.takeIf { focused.content is WindowContent.Terminal },
+            modifiers = modifiers,
+            title = session?.let { focused.title(it) }.orEmpty(),
+            actions = if (session == null) emptyList() else windowActions(focused, session, layout, model),
+        )
     }
+}
+
+private fun windowActions(window: WindowState, session: TerminalSession, layout: TilingLayout, model: AppViewModel) = buildList {
+    val workspace = model.workspace
+    val isTerminal = window.content is WindowContent.Terminal
+    if (isTerminal && session.files != null) add(BarAction("Archivos") { model.showFiles(session) })
+    if (layout.visible.size > 1) {
+        if (!layout.maximized && layout.visible.first().id != window.id) {
+            add(BarAction("Principal") { workspace.makeMain(window.id) })
+        }
+        add(BarAction(if (layout.maximized) "Mosaico" else "Maximizar") { workspace.toggleMaximized(window.id) })
+    }
+    add(BarAction("Minimizar") { workspace.minimize(window.id) })
+    add(BarAction(if (isTerminal) "Cerrar sesión" else "Cerrar") { model.closeWindow(window, session) })
 }
 
 /** Separaciones que se arrastran: principal/pila y entre las ventanas de la pila. */
@@ -208,13 +211,12 @@ private fun Divider(
     val y = area.height * frame.y
     val drag = rememberDrag(
         area,
-        enabled = true,
         onStart = {
             start = current
             active = true
             onResizing(true)
         },
-        onMove = { dx, dy, _ -> onValue(start + if (vertical) dx else dy) },
+        onMove = { dx, dy -> onValue(start + if (vertical) dx else dy) },
         onEnd = {
             active = false
             onResizing(false)
@@ -245,22 +247,14 @@ private fun Window(
     window: WindowState,
     session: TerminalSession,
     model: AppViewModel,
-    maximized: Boolean,
     highlighted: Boolean,
-    dropTarget: Boolean,
     hasKeyboard: Boolean,
     resizing: Boolean,
     modifiers: StickyModifiers,
-    titleDrag: Modifier,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(4.dp)
-    val border = when {
-        dropTarget -> colors.tertiary
-        highlighted -> colors.primary
-        else -> colors.outlineVariant
-    }
     Column(
         modifier
             // Enfoca al tocar en cualquier parte, sin quitarle el gesto al contenido.
@@ -272,95 +266,73 @@ private fun Window(
             }
             .clip(shape)
             .background(colors.surface)
-            .border(if (dropTarget) 3.dp else 1.dp, border, shape)
+            .border(1.dp, if (highlighted) colors.primary else colors.outlineVariant, shape)
             .padding(1.dp),
     ) {
-        TitleBar(window, session, model, maximized, highlighted, titleDrag)
         when (window.content) {
-            is WindowContent.Terminal -> Terminal(
-                terminalEmulator = (session.backend as TermlibBackend).emulator,
-                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-                keyboardEnabled = hasKeyboard,
-                modifierManager = modifiers,
-                // El servidor recibe un solo tamaño, al soltar la separación.
-                resizeSuspended = resizing,
-            )
+            is WindowContent.Terminal -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                Terminal(
+                    terminalEmulator = (session.backend as TermlibBackend).emulator,
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                    keyboardEnabled = hasKeyboard,
+                    modifierManager = modifiers,
+                    // El servidor recibe un solo tamaño, al soltar la separación.
+                    resizeSuspended = resizing,
+                )
+                ConnectionNotice(session, Modifier.align(Alignment.TopCenter))
+            }
             is WindowContent.Files -> FilesWindow(session, model, Modifier.weight(1f).fillMaxWidth())
         }
     }
 }
 
-/**
- * Arrastre medido en fracciones del área desde su inicio. [onMove] recibe además la posición del dedo,
- * en dp, dentro del elemento. [onEnd] indica si terminó al soltar o se canceló.
- */
+/** Aparece sobre el terminal solo mientras no hay conexión. */
+@Composable
+private fun ConnectionNotice(session: TerminalSession, modifier: Modifier) {
+    val state by session.state.collectAsStateWithLifecycle()
+    if (state is SessionState.Online) return
+    val colors = MaterialTheme.colorScheme
+    val failed = state is SessionState.Failed
+    Row(
+        modifier.fillMaxWidth().background(if (failed) colors.errorContainer else colors.secondaryContainer).padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "${session.title}: ${state.describe()}",
+            Modifier.weight(1f).padding(vertical = 8.dp),
+            color = if (failed) colors.onErrorContainer else colors.onSecondaryContainer,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        if (failed) WindowButton("Reconectar", "Reconectar") { session.reconnect() }
+    }
+}
+
+/** Arrastre medido en fracciones del área desde su inicio. */
 @Composable
 private fun rememberDrag(
     area: DpSize,
-    enabled: Boolean,
-    onStart: () -> Unit = { },
-    onMove: (dx: Float, dy: Float, position: Offset) -> Unit,
-    onEnd: (completed: Boolean) -> Unit,
+    onStart: () -> Unit,
+    onMove: (dx: Float, dy: Float) -> Unit,
+    onEnd: () -> Unit,
 ): Modifier {
     val currentArea by rememberUpdatedState(area)
     val started by rememberUpdatedState(onStart)
     val moved by rememberUpdatedState(onMove)
     val ended by rememberUpdatedState(onEnd)
-    if (!enabled) return Modifier
     return Modifier.pointerInput(Unit) {
-        // Respecto a la pantalla: una separación se mueve con el dedo.
         var total = Offset.Zero
         detectDragGestures(
             onDragStart = {
                 total = Offset.Zero
                 started()
             },
-            onDragEnd = { ended(true) },
-            onDragCancel = { ended(false) },
+            onDragEnd = { ended() },
+            onDragCancel = { ended() },
         ) { pointer, delta ->
             pointer.consume()
             total += delta
-            moved(
-                total.x.toDp() / currentArea.width,
-                total.y.toDp() / currentArea.height,
-                Offset(pointer.position.x.toDp().value, pointer.position.y.toDp().value),
-            )
+            moved(total.x.toDp() / currentArea.width, total.y.toDp() / currentArea.height)
         }
-    }
-}
-
-@Composable
-private fun TitleBar(window: WindowState, session: TerminalSession, model: AppViewModel, maximized: Boolean, focused: Boolean, modifier: Modifier) {
-    val state by session.state.collectAsStateWithLifecycle()
-    val colors = MaterialTheme.colorScheme
-    val isTerminal = window.content is WindowContent.Terminal
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(40.dp)
-            .background(if (focused) colors.secondaryContainer else colors.surfaceVariant)
-            .then(modifier)
-            .pointerInput(window.id) {
-                detectTapGestures(onDoubleTap = { model.workspace.toggleMaximized(window.id) })
-            }
-            .padding(start = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(window.title(session), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(state.describe(), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (isTerminal && (state is SessionState.Failed || state is SessionState.Ended)) {
-            WindowButton("Reconectar", "Reconectar") { session.reconnect() }
-        }
-        if (isTerminal && state is SessionState.Online && session.files != null) {
-            WindowButton("Archivos", "Abrir archivos") { model.showFiles(session) }
-        }
-        WindowButton("—", "Minimizar") { model.workspace.minimize(window.id) }
-        WindowButton(if (maximized) "❐" else "□", if (maximized) "Volver al mosaico" else "Maximizar") {
-            model.workspace.toggleMaximized(window.id)
-        }
-        WindowButton("✕", if (isTerminal) "Cerrar sesión" else "Cerrar archivos") { model.closeWindow(window, session) }
     }
 }
 

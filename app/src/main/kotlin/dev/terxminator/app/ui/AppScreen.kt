@@ -4,16 +4,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
@@ -28,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,7 +74,7 @@ fun AppScreen(model: AppViewModel = viewModel()) {
                         VerticalDivider()
                     }
                 }
-                MainArea(model, onMenu = toggleMenu, modifier = Modifier.weight(1f))
+                WindowHost(model, onMenu = toggleMenu, modifier = Modifier.weight(1f))
             }
         } else {
             ModalNavigationDrawer(
@@ -87,7 +83,7 @@ fun AppScreen(model: AppViewModel = viewModel()) {
                 gesturesEnabled = drawer.isOpen,
                 drawerContent = { ModalDrawerSheet(Modifier.width(300.dp)) { sidebar(Modifier.fillMaxSize()) } },
             ) {
-                MainArea(model, onMenu = toggleMenu, modifier = Modifier.fillMaxSize())
+                WindowHost(model, onMenu = toggleMenu, modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -102,17 +98,6 @@ fun AppScreen(model: AppViewModel = viewModel()) {
             confirmButton = { TextButton(onClick = model::dismissMessage) { Text("Aceptar") } },
             text = { Text(it) },
         )
-    }
-}
-
-@Composable
-private fun MainArea(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier) {
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onMenu) { Text("☰", style = MaterialTheme.typography.titleLarge) }
-            Text("Terxminator", style = MaterialTheme.typography.titleMedium)
-        }
-        WindowHost(model, Modifier.weight(1f).fillMaxWidth())
     }
 }
 

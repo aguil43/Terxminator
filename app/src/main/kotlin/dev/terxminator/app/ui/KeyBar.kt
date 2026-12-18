@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -37,31 +39,94 @@ import kotlinx.coroutines.launch
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.VTermKey
 
+/** Acción sobre la ventana enfocada. */
+class BarAction(val label: String, val run: () -> Unit)
+
 /**
- * Teclas que faltan en los teclados táctiles. Usa pointerInput y no botones: un botón puede tomar
- * el foco, y el terminal perdería su conexión con el teclado.
+ * Barra inferior: menú, teclas que faltan en los teclados táctiles y, tras «⋯», las acciones de la
+ * ventana enfocada en su lugar. Usa pointerInput y no botones ni menús emergentes: podrían tomar el
+ * foco, y el terminal perdería su conexión con el teclado.
+ *
+ * [emulator] es null si la ventana enfocada no es un terminal.
  */
 @Composable
-fun KeyBar(emulator: TerminalEmulator, modifiers: StickyModifiers, modifier: Modifier = Modifier) {
+fun BottomBar(
+    onMenu: () -> Unit,
+    emulator: TerminalEmulator?,
+    modifiers: StickyModifiers,
+    title: String,
+    actions: List<BarAction>,
+) {
+    var showActions by remember { mutableStateOf(false) }
+    val open = showActions && actions.isNotEmpty()
+    Row(
+        Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ActionKey("☰", "Menú", onTap = onMenu)
+        when {
+            open -> {
+                Text(
+                    title,
+                    Modifier.weight(1.5f).padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                actions.forEach { action ->
+                    ActionKey(action.label, action.label, weight = 1.3f) {
+                        showActions = false
+                        action.run()
+                    }
+                }
+            }
+            emulator != null -> TerminalKeys(emulator, modifiers)
+            else -> Spacer(Modifier.weight(8f))
+        }
+        if (actions.isNotEmpty()) {
+            ActionKey(if (open) "⌨" else "⋯", if (open) "Volver a las teclas" else "Acciones de la ventana") {
+                showActions = !open
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TerminalKeys(emulator: TerminalEmulator, modifiers: StickyModifiers) {
     // libvterm elige la secuencia según el modo que haya pedido la aplicación remota (p. ej. Neovim).
     fun send(key: Int, mask: Int = modifiers.mask) {
         emulator.dispatchKey(mask, key)
         modifiers.clearTransients()
     }
-    Row(
-        modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        // Siempre sin modificadores: Ctrl+Esc no es un Esc para el programa remoto.
-        Key("Esc", "Escape") { send(VTermKey.ESCAPE, mask = 0) }
-        StickyKey("Ctrl", modifiers.ctrl) { modifiers.ctrl = it }
-        StickyKey("Alt", modifiers.alt) { modifiers.alt = it }
-        Key("Tab", "Tabulador") { send(VTermKey.TAB) }
-        Key("←", "Izquierda", repeats = true) { send(VTermKey.LEFT) }
-        Key("↓", "Abajo", repeats = true) { send(VTermKey.DOWN) }
-        Key("↑", "Arriba", repeats = true) { send(VTermKey.UP) }
-        Key("→", "Derecha", repeats = true) { send(VTermKey.RIGHT) }
-    }
+    // Siempre sin modificadores: Ctrl+Esc no es un Esc para el programa remoto.
+    Key("Esc", "Escape") { send(VTermKey.ESCAPE, mask = 0) }
+    StickyKey("Ctrl", modifiers.ctrl) { modifiers.ctrl = it }
+    StickyKey("Alt", modifiers.alt) { modifiers.alt = it }
+    Key("Tab", "Tabulador") { send(VTermKey.TAB) }
+    Key("←", "Izquierda", repeats = true) { send(VTermKey.LEFT) }
+    Key("↓", "Abajo", repeats = true) { send(VTermKey.DOWN) }
+    Key("↑", "Arriba", repeats = true) { send(VTermKey.UP) }
+    Key("→", "Derecha", repeats = true) { send(VTermKey.RIGHT) }
+}
+
+/** Actúa al soltar, para poder arrepentirse deslizando fuera. */
+@Composable
+private fun RowScope.ActionKey(label: String, description: String, weight: Float = 1f, onTap: () -> Unit) {
+    val tap by rememberUpdatedState(onTap)
+    KeyFace(
+        label,
+        MaterialTheme.colorScheme.secondaryContainer,
+        MaterialTheme.colorScheme.onSecondaryContainer,
+        Modifier
+            .semantics {
+                role = Role.Button
+                contentDescription = description
+                onClick { tap(); true }
+            }
+            .pointerInput(Unit) { detectTapGestures(onTap = { tap() }) },
+        weight,
+    )
 }
 
 /** Envía al tocar, sin esperar a soltar; con [repeats], sigue mientras se mantiene pulsada. */
@@ -133,9 +198,9 @@ private fun RowScope.StickyKey(label: String, state: StickyState, onChange: (Sti
 }
 
 @Composable
-private fun RowScope.KeyFace(label: String, background: Color, content: Color, modifier: Modifier) {
+private fun RowScope.KeyFace(label: String, background: Color, content: Color, modifier: Modifier, weight: Float = 1f) {
     Box(
-        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(background).then(modifier),
+        Modifier.weight(weight).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(background).then(modifier),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = content, style = MaterialTheme.typography.labelLarge, maxLines = 1)

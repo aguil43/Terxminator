@@ -8,6 +8,7 @@ import android.net.NetworkRequest
 import android.os.Bundle
 import dev.terxminator.data.DataStore
 import dev.terxminator.session.SessionManager
+import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.ssh.SshConnector
@@ -71,7 +72,14 @@ class TerxApp : Application() {
             sessions.sessions.collectLatest { list ->
                 coroutineScope {
                     list.forEach { session ->
-                        launch { session.state.collect { Diagnostics.log("Sesión ${session.id}: $it") } }
+                        launch {
+                            session.state.collect {
+                                Diagnostics.log("Sesión ${session.id}: $it")
+                                // Terminó la shell (exit): fuera la sesión y, con ella, sus ventanas. Un
+                                // fallo de conexión no la cierra, para poder leerlo y reintentar.
+                                if (it is SessionState.Ended) sessions.close(session.id)
+                            }
+                        }
                     }
                 }
             }

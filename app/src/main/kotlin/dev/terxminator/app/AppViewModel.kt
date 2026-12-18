@@ -97,6 +97,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun closeFocusedWindow() {
+        val window = workspace.layout.value.focused ?: return
+        val session = sessions.value.firstOrNull { it.id == window.content.sessionId } ?: return
+        closeWindow(window, session)
+    }
+
     fun save(profile: SshProfile, password: CharArray?) = launchReporting {
         try {
             app.data.profiles.save(profile, password)

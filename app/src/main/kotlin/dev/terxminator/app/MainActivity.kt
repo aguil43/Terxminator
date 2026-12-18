@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         val content = ComposeView(this).apply {
             setContent { MaterialTheme(colorScheme = darkColorScheme()) { Surface { AppScreen() } } }
         }
-        setContentView(KeyRoot(this) { handleKey(it, "antes de SwiftKey") }.apply { addView(content) })
+        setContentView(KeyRoot(this, ::handleKey).apply { addView(content) })
         lifecycleScope.launch {
             (application as TerxApp).sessions.sessions.first { it.isNotEmpty() }
             askToRunInBackground()
@@ -50,11 +50,10 @@ class MainActivity : ComponentActivity() {
     private val shortcutKeys = mutableSetOf<Int>()
 
     /** Respaldo de [KeyRoot], que no recibe nada si ningún elemento de la pantalla tiene el foco. */
-    override fun dispatchKeyEvent(event: KeyEvent) = handleKey(event, "app") || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent) = handleKey(event) || super.dispatchKeyEvent(event)
 
     /** true si la tecla es de un atajo y no debe seguir hacia el terminal. */
-    private fun handleKey(event: KeyEvent, stage: String): Boolean {
-        logKey(event, stage)
+    private fun handleKey(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP) return shortcutKeys.remove(event.keyCode)
         val shortcut = Shortcut.of(event)
         if (shortcut == null || event.action != KeyEvent.ACTION_DOWN) return false
@@ -63,25 +62,9 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    /**
-     * Para saber qué combinaciones entrega el sistema, y con qué códigos. Solo modificadores,
-     * combinaciones y teclas especiales: lo que se escribe no se registra.
-     */
-    private fun logKey(event: KeyEvent, stage: String) {
-        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 || event.isSystemVolume()) return
-        val typed = event.unicodeChar != 0 && !event.isCtrlPressed && !event.isMetaPressed
-        if (typed && !KeyEvent.isModifierKey(event.keyCode)) return
-        Diagnostics.log(
-            "Tecla ($stage) ${KeyEvent.keyCodeToString(event.keyCode)} código=${event.scanCode} " +
-                "meta=0x${event.metaState.toString(16)} atajo=${Shortcut.of(event) ?: "ninguno"} [${event.device?.name}]",
-        )
-    }
-
-    private fun KeyEvent.isSystemVolume() =
-        keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-
     private fun run(shortcut: Shortcut) = when (shortcut) {
         Shortcut.NEW_TERMINAL -> model.openDefaultTerminal()
+        Shortcut.CLOSE_WINDOW -> model.closeFocusedWindow()
         Shortcut.NEXT_ARRANGEMENT -> {
             arrangementToast?.cancel()
             arrangementToast = Toast.makeText(this, model.workspace.nextArrangement(), Toast.LENGTH_SHORT).also { it.show() }
