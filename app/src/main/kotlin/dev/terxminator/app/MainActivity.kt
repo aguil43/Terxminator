@@ -11,13 +11,13 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.platform.ComposeView
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import dev.terxminator.app.ui.AppScreen
@@ -34,9 +34,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) { Surface { AppScreen() } }
+        val content = ComposeView(this).apply {
+            setContent { MaterialTheme(colorScheme = darkColorScheme()) { Surface { AppScreen() } } }
         }
+        setContentView(KeyRoot(this) { handleKey(it, "antes de SwiftKey") }.apply { addView(content) })
         lifecycleScope.launch {
             (application as TerxApp).sessions.sessions.first { it.isNotEmpty() }
             askToRunInBackground()
@@ -48,21 +49,36 @@ class MainActivity : ComponentActivity() {
     /** Teclas cuya pulsación fue un atajo: al soltarlas tampoco deben llegar al terminal. */
     private val shortcutKeys = mutableSetOf<Int>()
 
-    /** Aquí, y no en el terminal, para que los atajos funcionen también sin ninguna ventana. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_UP && shortcutKeys.remove(event.keyCode)) return true
+    /** Respaldo de [KeyRoot], que no recibe nada si ningún elemento de la pantalla tiene el foco. */
+    override fun dispatchKeyEvent(event: KeyEvent) = handleKey(event, "app") || super.dispatchKeyEvent(event)
+
+    /** true si la tecla es de un atajo y no debe seguir hacia el terminal. */
+    private fun handleKey(event: KeyEvent, stage: String): Boolean {
+        logKey(event, stage)
+        if (event.action == KeyEvent.ACTION_UP) return shortcutKeys.remove(event.keyCode)
         val shortcut = Shortcut.of(event)
-        if (event.action == KeyEvent.ACTION_DOWN && event.isMetaPressed && event.repeatCount == 0 &&
-            !KeyEvent.isModifierKey(event.keyCode)
-        ) {
-            // Si un atajo no responde, el registro dice si el sistema llegó a entregarlo.
-            Diagnostics.log("Meta + ${KeyEvent.keyCodeToString(event.keyCode)} (shift=${event.isShiftPressed}): ${shortcut ?: "sin atajo"}")
-        }
-        if (shortcut == null || event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (shortcut == null || event.action != KeyEvent.ACTION_DOWN) return false
         shortcutKeys += event.keyCode
         if (event.repeatCount == 0) run(shortcut)
         return true
     }
+
+    /**
+     * Para saber qué combinaciones entrega el sistema, y con qué códigos. Solo modificadores,
+     * combinaciones y teclas especiales: lo que se escribe no se registra.
+     */
+    private fun logKey(event: KeyEvent, stage: String) {
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 || event.isSystemVolume()) return
+        val typed = event.unicodeChar != 0 && !event.isCtrlPressed && !event.isMetaPressed
+        if (typed && !KeyEvent.isModifierKey(event.keyCode)) return
+        Diagnostics.log(
+            "Tecla ($stage) ${KeyEvent.keyCodeToString(event.keyCode)} código=${event.scanCode} " +
+                "meta=0x${event.metaState.toString(16)} atajo=${Shortcut.of(event) ?: "ninguno"} [${event.device?.name}]",
+        )
+    }
+
+    private fun KeyEvent.isSystemVolume() =
+        keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
 
     private fun run(shortcut: Shortcut) = when (shortcut) {
         Shortcut.NEW_TERMINAL -> model.openDefaultTerminal()
