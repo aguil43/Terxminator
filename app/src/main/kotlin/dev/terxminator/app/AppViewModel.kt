@@ -3,8 +3,12 @@ package dev.terxminator.app
 import android.app.Application
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.terxminator.app.ui.ProfileForm
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.files
 import dev.terxminator.ssh.LocalSource
@@ -88,7 +92,47 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun run(action: suspend () -> Unit) = launchReporting { action() }
 
+    // --- Formulario de perfil -------------------------------------------------------------
+
+    /** Sobrevive al giro de la pantalla con lo escrito, contraseñas incluidas, solo en memoria. */
+    var profileForm by mutableStateOf<ProfileForm?>(null)
+        private set
+
+    /** profile = null: perfil nuevo. */
+    fun editProfile(profile: SshProfile?) {
+        profileForm = ProfileForm(profile)
+    }
+
+    fun closeProfileForm() {
+        profileForm?.clearSecrets()
+        profileForm = null
+    }
+
+    override fun onCleared() {
+        profileForm?.clearSecrets()
+    }
+
     // --- SFTP -------------------------------------------------------------------------------
+
+    val transfers = app.transfers.transfers
+
+    init {
+        // Al terminar una transferencia: refrescar la carpeta si está a la vista y avisar del resultado.
+        viewModelScope.launch {
+            app.transfers.finished.collect { transfer ->
+                val state = _files.value
+                val session = sessions.value.firstOrNull { it.id == transfer.sessionId }
+                if (session != null && state?.sessionId == transfer.sessionId && state.path == transfer.remoteDir) {
+                    files(session, "Actualizando…") { null }
+                }
+                when (val status = transfer.status) {
+                    is Transfer.Status.Done -> _message.value = status.summary
+                    is Transfer.Status.Failed -> _message.value = "${transfer.label}: ${status.message}"
+                    else -> Unit
+                }
+            }
+        }
+    }
 
     fun showFiles(session: TerminalSession) = files(session, "Abriendo…") { it.home() }
 
@@ -103,33 +147,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         files(session, "Borrando ${entry.name}…") { it.delete(entry); null }
 
     fun download(session: TerminalSession, entry: RemoteEntry, destination: Uri) =
-        files(session, "Descargando ${entry.name}…") { sftp ->
-            val dir = DocumentFile.fromTreeUri(app, destination) ?: throw IOException("Destino no válido")
-            val report = sftp.download(entry, SafDirectory(dir, resolver)) { showProgress(it.path, it.fileBytes, it.fileSize) }
-            val skipped = if (report.skipped.isEmpty()) "" else ". Omitidos: ${report.skipped.joinToString()}"
-            _message.value = "Descargados ${report.files} archivos$skipped"
-            null
+        app.transfers.download(session, entry) {
+            SafDirectory(DocumentFile.fromTreeUri(app, destination) ?: throw IOException("Destino no válido"), resolver)
         }
 
-    fun uploadFiles(session: TerminalSession, uris: List<Uri>) =
-        upload(session) { uris.mapNotNull { DocumentFile.fromSingleUri(app, it) }.map { SafSource(it, resolver) } }
-
-    fun uploadTree(session: TerminalSession, uri: Uri) =
-        upload(session) { listOfNotNull(DocumentFile.fromTreeUri(app, uri)).map { SafSource(it, resolver) } }
-
-    private fun upload(session: TerminalSession, sources: () -> List<LocalSource>) {
-        val target = _files.value?.path ?: return
-        files(session, "Subiendo…") { sftp ->
-            withContext(Dispatchers.IO) { sources() }.forEach { source ->
-                sftp.upload(source, target) { showProgress(it.path, it.fileBytes, it.fileSize) }
-            }
-            null
-        }
+    fun uploadFiles(session: TerminalSession, uris: List<Uri>) = upload(session, "${uris.size} archivos") {
+        uris.mapNotNull { DocumentFile.fromSingleUri(app, it) }.map { SafSource(it, resolver) }
     }
 
-    private fun showProgress(path: String, done: Long, total: Long) {
-        val percent = if (total > 0) " ${done * 100 / total} %" else ""
-        _files.update { it?.copy(busy = path.substringAfterLast('/') + percent) }
+    fun uploadTree(session: TerminalSession, uri: Uri) = upload(session, "una carpeta") {
+        listOfNotNull(DocumentFile.fromTreeUri(app, uri)).map { SafSource(it, resolver) }
+    }
+
+    fun cancelTransfer(id: Long) = app.transfers.cancel(id)
+
+    fun dismissTransfer(id: Long) = app.transfers.dismiss(id)
+
+    private fun upload(session: TerminalSession, label: String, sources: () -> List<LocalSource>) {
+        val target = _files.value?.takeIf { it.sessionId == session.id }?.path ?: return
+        app.transfers.upload(session, label, target, sources)
     }
 
     /** Una operación cada vez. [action] devuelve la ruta que mostrar, o null para seguir en la actual. */

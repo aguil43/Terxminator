@@ -15,7 +15,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,18 +26,39 @@ import dev.terxminator.app.AppViewModel
 import dev.terxminator.ssh.ProfileAuth
 import dev.terxminator.ssh.SshProfile
 
-/** Usa remember y no rememberSaveable: los secretos no deben acabar en el estado guardado. */
+/**
+ * Borrador del formulario. Lo guarda el ViewModel, que sobrevive al giro de la pantalla; no va al
+ * estado guardado (rememberSaveable) porque contiene secretos.
+ */
+class ProfileForm(val initial: SshProfile?) {
+    var label by mutableStateOf(initial?.label.orEmpty())
+    var host by mutableStateOf(initial?.host.orEmpty())
+    var port by mutableStateOf((initial?.port ?: 22).toString())
+    var username by mutableStateOf(initial?.username.orEmpty())
+    var startup by mutableStateOf(initial?.startupCommand.orEmpty())
+    var auth by mutableStateOf<ProfileAuth>(initial?.auth ?: ProfileAuth.Password)
+    var password by mutableStateOf("")
+    var passphrase by mutableStateOf("")
+
+    /** Las cadenas de Kotlin no se pueden borrar; al menos se sueltan cuanto antes. */
+    fun clearSecrets() {
+        password = ""
+        passphrase = ""
+    }
+}
+
 @Composable
-fun ProfileEditor(initial: SshProfile?, model: AppViewModel, onClose: () -> Unit) {
+fun ProfileEditor(form: ProfileForm, model: AppViewModel, onClose: () -> Unit) {
     val keys by model.keys.collectAsStateWithLifecycle()
-    var label by remember { mutableStateOf(initial?.label.orEmpty()) }
-    var host by remember { mutableStateOf(initial?.host.orEmpty()) }
-    var port by remember { mutableStateOf((initial?.port ?: 22).toString()) }
-    var username by remember { mutableStateOf(initial?.username.orEmpty()) }
-    var startup by remember { mutableStateOf(initial?.startupCommand.orEmpty()) }
-    var auth by remember { mutableStateOf<ProfileAuth>(initial?.auth ?: ProfileAuth.Password) }
-    var password by remember { mutableStateOf("") }
-    var passphrase by remember { mutableStateOf("") }
+    val initial = form.initial
+    var label by form::label
+    var host by form::host
+    var port by form::port
+    var username by form::username
+    var startup by form::startup
+    var auth by form::auth
+    var password by form::password
+    var passphrase by form::passphrase
 
     val importKey = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {

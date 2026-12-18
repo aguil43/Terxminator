@@ -30,6 +30,9 @@ class TerxApp : Application() {
         )
     }
 
+    /** Siguen aunque se cierre la pantalla; se cancelan al cerrar su sesión. */
+    val transfers by lazy { TransferManager(CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
+
     private val connector by lazy { SshConnector(data.hostKeys) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -50,6 +53,14 @@ class TerxApp : Application() {
             NetworkLogger("Red predeterminada") { sessions.onNetworkAvailable() },
         )
         registerActivityLifecycleCallbacks(visibility)
+        scope.launch {
+            var open = emptySet<Long>()
+            sessions.sessions.collect { list ->
+                val now = list.mapTo(HashSet()) { it.id }
+                (open - now).forEach(transfers::cancelSession)
+                open = now
+            }
+        }
         scope.launch {
             sessions.sessions.collectLatest { list ->
                 coroutineScope {

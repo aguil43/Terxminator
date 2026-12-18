@@ -20,10 +20,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import dev.terxminator.app.AppViewModel
 import dev.terxminator.app.FilesState
+import dev.terxminator.app.Transfer
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.ssh.EntryType
 import dev.terxminator.ssh.RemoteEntry
@@ -34,6 +37,7 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
     // Saveable: la tablet puede girar mientras está abierto el selector del sistema.
     var chosenPath by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<RemoteEntry?>(null) }
+    val transfers by model.transfers.collectAsStateWithLifecycle()
     val idle = state.busy == null
 
     val downloadTo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -53,8 +57,10 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
         Row {
             TextButton(enabled = idle, onClick = { uploadFiles.launch(arrayOf("*/*")) }) { Text("Subir") }
             TextButton(enabled = idle, onClick = { uploadTree.launch(null) }) { Text("Subir carpeta") }
-            TextButton(onClick = model::hideFiles) { Text(if (idle) "Cerrar" else "Cancelar") }
+            // Cerrar no detiene las transferencias: siguen en segundo plano.
+            TextButton(onClick = model::hideFiles) { Text("Cerrar") }
         }
+        transfers.filter { it.sessionId == session.id }.forEach { TransferRow(it, model) }
         state.busy?.let {
             Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -97,4 +103,37 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } },
         )
     }
+}
+
+@Composable
+fun TransferRow(transfer: Transfer, model: AppViewModel) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(transfer.label, style = MaterialTheme.typography.bodyMedium)
+            Text(transfer.status.describe(), style = MaterialTheme.typography.bodySmall)
+            val running = transfer.status as? Transfer.Status.Running
+            if (running != null) {
+                val percent = running.percent
+                if (percent == null) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        if (transfer.finished) {
+            TextButton(onClick = { model.dismissTransfer(transfer.id) }) { Text("Quitar") }
+        } else {
+            TextButton(onClick = { model.cancelTransfer(transfer.id) }) { Text("Cancelar") }
+        }
+    }
+}
+
+private fun Transfer.Status.describe(): String = when (this) {
+    Transfer.Status.Queued -> "En cola"
+    is Transfer.Status.Running ->
+        if (file.isEmpty()) "Preparando…" else file + (percent?.let { " · $it %" } ?: "")
+    is Transfer.Status.Done -> summary
+    is Transfer.Status.Failed -> "Error: $message"
+    Transfer.Status.Cancelled -> "Cancelada"
 }

@@ -1,29 +1,39 @@
 package dev.terxminator.app.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,53 +44,64 @@ import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.files
 import dev.terxminator.session.ssh.hostKeys
 import dev.terxminator.ssh.SshFailure
-import dev.terxminator.ssh.SshProfile
+import kotlinx.coroutines.launch
 import org.connectbot.terminal.Terminal
 
-/** UI mínima para validar la Fase 1. Las ventanas en cascada la sustituyen en la Fase 2. */
+/** A partir de este ancho caben la barra lateral y el panel de archivos junto al terminal. */
+private val WIDE = 1000.dp
+
+/** UI provisional hasta las ventanas en cascada de la entrega 4. */
 @Composable
 fun AppScreen(model: AppViewModel = viewModel()) {
-    val profiles by model.profiles.collectAsStateWithLifecycle()
     val sessions by model.sessions.collectAsStateWithLifecycle()
     val selectedId by model.selected.collectAsStateWithLifecycle()
-    val files by model.files.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
     var showLog by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<ProfileDraft?>(null) }
     val selected = sessions.firstOrNull { it.id == selectedId }
 
-    Row(Modifier.fillMaxSize().safeDrawingPadding()) {
-        LazyColumn(Modifier.width(260.dp)) {
-            item {
-                Header("Perfiles") {
-                    TextButton(onClick = { editing = ProfileDraft(null) }) { Text("Nuevo") }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val wide = maxWidth >= WIDE
+        val scope = rememberCoroutineScope()
+        var sidebarOpen by rememberSaveable { mutableStateOf(true) }
+        val drawer = rememberDrawerState(DrawerValue.Closed)
+
+        val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
+        val toggleMenu: () -> Unit =
+            if (wide) ({ sidebarOpen = !sidebarOpen }) else ({ scope.launch { drawer.open() } })
+        val sidebar = @Composable { modifier: Modifier ->
+            Sidebar(
+                model = model,
+                selectedId = selectedId,
+                // En vertical el cajón tapa el terminal: se cierra al elegir una sesión.
+                onChosen = { if (!wide) closeDrawer() },
+                onShowLog = { showLog = true },
+                modifier = modifier,
+            )
+        }
+
+        if (wide) {
+            Row(Modifier.fillMaxSize()) {
+                AnimatedVisibility(sidebarOpen, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+                    Row {
+                        sidebar(Modifier.width(280.dp).fillMaxHeight())
+                        VerticalDivider()
+                    }
                 }
+                MainArea(model, selected, wide = true, onMenu = toggleMenu, modifier = Modifier.weight(1f))
             }
-            items(profiles, key = { "p${it.id}" }) { profile ->
-                ProfileRow(profile, onOpen = { model.open(profile) }, onEdit = { editing = ProfileDraft(profile) })
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawer,
+                // Abrir solo con el botón: deslizar desde el borde chocaría con los gestos del terminal.
+                gesturesEnabled = drawer.isOpen,
+                drawerContent = { ModalDrawerSheet(Modifier.width(300.dp)) { sidebar(Modifier.fillMaxSize()) } },
+            ) {
+                MainArea(model, selected, wide = false, onMenu = toggleMenu, modifier = Modifier.fillMaxSize())
             }
-            item {
-                Header("Sesiones") { TextButton(onClick = { showLog = true }) { Text("Registro") } }
-            }
-            items(sessions, key = { "s${it.id}" }) { session ->
-                SessionRow(session, session.id == selectedId, { model.select(session.id) }, { model.close(session) })
-            }
-        }
-        VerticalDivider()
-        Box(Modifier.weight(1f)) {
-            if (selected == null) {
-                Text("Abre un perfil para empezar", Modifier.align(Alignment.Center))
-            } else {
-                key(selected.id) { SessionPane(selected, model) }
-            }
-        }
-        files?.takeIf { it.sessionId == selectedId }?.let { state ->
-            VerticalDivider()
-            if (selected != null) FilesPane(state, selected, model, Modifier.width(340.dp))
         }
     }
 
-    editing?.let { draft -> ProfileEditor(draft.profile, model, onClose = { editing = null }) }
+    model.profileForm?.let { form -> ProfileEditor(form, model, onClose = model::closeProfileForm) }
     if (showLog) DiagnosticsDialog(onClose = { showLog = false })
     message?.let {
         AlertDialog(
@@ -91,60 +112,68 @@ fun AppScreen(model: AppViewModel = viewModel()) {
     }
 }
 
-/** profile = null: perfil nuevo. */
-private class ProfileDraft(val profile: SshProfile?)
-
 @Composable
-private fun Header(title: String, action: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        action()
-    }
-}
-
-@Composable
-private fun ProfileRow(profile: SshProfile, onOpen: () -> Unit, onEdit: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(profile.label)
-            Text("${profile.username}@${profile.host}:${profile.port}", style = MaterialTheme.typography.bodySmall)
-        }
-        TextButton(onClick = onEdit) { Text("Editar") }
-    }
-}
-
-@Composable
-private fun SessionRow(session: TerminalSession, selected: Boolean, onSelect: () -> Unit, onClose: () -> Unit) {
-    val state by session.state.collectAsStateWithLifecycle()
-    Row(Modifier.fillMaxWidth().clickable(onClick = onSelect), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            Text("${session.id} · ${session.title}", color = color)
-            Text(state.describe(), style = MaterialTheme.typography.bodySmall)
-        }
-        TextButton(onClick = onClose) { Text("Cerrar") }
-    }
-}
-
-@Composable
-private fun SessionPane(session: TerminalSession, model: AppViewModel) {
-    val state by session.state.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(state.describe(), Modifier.weight(1f).padding(horizontal = 16.dp))
-            if (state is SessionState.Failed || state is SessionState.Ended) {
-                TextButton(onClick = session::reconnect) { Text("Reconectar") }
+private fun MainArea(model: AppViewModel, selected: TerminalSession?, wide: Boolean, onMenu: () -> Unit, modifier: Modifier) {
+    val files by model.files.collectAsStateWithLifecycle()
+    val filesState = files?.takeIf { selected != null && it.sessionId == selected.id }
+    Column(modifier) {
+        TopBar(model, selected, onMenu)
+        HorizontalDivider()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (selected == null) {
+                Text("Abre un perfil desde el menú ☰", Modifier.align(Alignment.Center))
+                return@Box
             }
-            TextButton(onClick = { model.showFiles(session) }, enabled = state is SessionState.Online && session.files != null) {
+            Row(Modifier.fillMaxSize()) {
+                // En pantallas estrechas los archivos ocupan todo el ancho y el terminal queda detrás.
+                if (wide || filesState == null) {
+                    key(selected.id) { SessionPane(selected, model, Modifier.weight(1f).fillMaxHeight()) }
+                }
+                if (filesState != null) {
+                    if (wide) {
+                        VerticalDivider()
+                        FilesPane(filesState, selected, model, Modifier.width(340.dp).fillMaxHeight())
+                    } else {
+                        FilesPane(filesState, selected, model, Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(model: AppViewModel, session: TerminalSession?, onMenu: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onMenu) { Text("☰", style = MaterialTheme.typography.titleLarge) }
+        if (session == null) {
+            Text("Terxminator", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            return@Row
+        }
+        val state by session.state.collectAsStateWithLifecycle()
+        Column(Modifier.weight(1f)) {
+            Text(session.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(state.describe(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (state is SessionState.Failed || state is SessionState.Ended) {
+            TextButton(onClick = session::reconnect) { Text("Reconectar") }
+        }
+        if (session.files != null) {
+            TextButton(onClick = { model.showFiles(session) }, enabled = state is SessionState.Online) {
                 Text("Archivos")
             }
         }
-        Terminal(
-            terminalEmulator = (session.backend as TermlibBackend).emulator,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            keyboardEnabled = true,
-        )
     }
+}
+
+@Composable
+private fun SessionPane(session: TerminalSession, model: AppViewModel, modifier: Modifier) {
+    val state by session.state.collectAsStateWithLifecycle()
+    Terminal(
+        terminalEmulator = (session.backend as TermlibBackend).emulator,
+        modifier = modifier,
+        keyboardEnabled = true,
+    )
     if (state is SessionState.Online) HuaweiNotice()
     val hostKeys = session.hostKeys
     when (val failure = (state as? SessionState.Failed)?.cause) {
@@ -175,7 +204,7 @@ private fun SessionPane(session: TerminalSession, model: AppViewModel) {
     }
 }
 
-private fun SessionState.describe(): String = when (this) {
+internal fun SessionState.describe(): String = when (this) {
     SessionState.Connecting -> "Conectando…"
     SessionState.Online -> "Conectada"
     is SessionState.Reconnecting -> "Reconectando (intento $attempt): $cause"

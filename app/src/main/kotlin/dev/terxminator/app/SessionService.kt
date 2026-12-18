@@ -15,15 +15,19 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 
 /** Mantiene el proceso en primer plano mientras haya sesiones. No posee ninguna conexión. */
 class SessionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sessions get() = (application as TerxApp).sessions
+    private val transfers get() = (application as TerxApp).transfers
 
+    @OptIn(FlowPreview::class) // sample
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -32,6 +36,10 @@ class SessionService : Service() {
         showForeground(sessions.sessions.value.size)
         scope.launch {
             sessions.sessions.collect { if (it.isEmpty()) stopSelf() else showForeground(it.size) }
+        }
+        // Android descarta las notificaciones que se actualizan demasiado a menudo.
+        scope.launch {
+            transfers.transfers.sample(1_000).collect { showForeground(sessions.sessions.value.size) }
         }
     }
 
@@ -65,13 +73,23 @@ class SessionService : Service() {
             this, 1, Intent(this, SessionService::class.java).setAction(ACTION_CLOSE_ALL),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(this, CHANNEL)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .setContentTitle("Sesiones SSH abiertas: $count")
             .setContentIntent(open)
             .addAction(0, "Cerrar todas", closeAll)
             .setOngoing(true)
-            .build()
+            .setOnlyAlertOnce(true)
+        val active = transfers.transfers.value.filterNot { it.finished }
+        val running = active.firstNotNullOfOrNull { it.status as? Transfer.Status.Running }
+        if (active.isNotEmpty()) {
+            val pending = if (active.size > 1) " (+${active.size - 1} en cola)" else ""
+            builder.setContentText(
+                (running?.let { "Transfiriendo ${it.file}${it.percent?.let { p -> " $p %" } ?: ""}" } ?: "Transferencia en cola") + pending,
+            )
+            builder.setProgress(100, running?.percent ?: 0, running?.percent == null)
+        }
+        return builder.build()
     }
 
     companion object {
