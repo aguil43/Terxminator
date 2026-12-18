@@ -11,8 +11,13 @@ class TermlibBackend(
     onInput: (ByteArray) -> Unit,
     onResize: (TermSize) -> Unit,
 ) : TerminalBackend {
+    private val accents = DeadAccentFilter(onInput)
+
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
-        onKeyboardInput = DeadAccentFilter(onInput)::accept,
+        onKeyboardInput = {
+            InputTrace.output(hashCode().toString(16), it)
+            accents.accept(it)
+        },
         onResize = { onResize(TermSize(cols = it.columns, rows = it.rows)) },
     )
 

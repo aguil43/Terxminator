@@ -15,7 +15,7 @@ import java.time.temporal.ChronoUnit
 
 /** Últimos eventos del proceso, solo en memoria, para explicar cortes sin depender de adb. */
 object Diagnostics {
-    private const val MAX_EVENTS = 200
+    private const val MAX_EVENTS = 1500
     private val _events = MutableStateFlow<List<String>>(emptyList())
     val events: StateFlow<List<String>> = _events.asStateFlow()
 

@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         val content = ComposeView(this).apply {
             setContent { MaterialTheme(colorScheme = darkColorScheme()) { Surface { AppScreen() } } }
         }
-        setContentView(KeyRoot(this, ::handleKey).apply { addView(content) })
+        setContentView(KeyRoot(this) { InputTrace.physical(it); handleKey(it) }.apply { addView(content) })
         lifecycleScope.launch {
             (application as TerxApp).sessions.sessions.first { it.isNotEmpty() }
             askToRunInBackground()
@@ -75,6 +75,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private var arrangementToast: Toast? = null
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        val ime = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        Diagnostics.log("Foco de la pantalla: $hasFocus, teclado=$ime")
+    }
 
     /** Algunos fabricantes cortan la red en segundo plano aunque haya un servicio en primer plano. */
     @SuppressLint("BatteryLife") // mantener la sesión SSH abierta es la función principal de la app

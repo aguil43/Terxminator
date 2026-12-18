@@ -50,7 +50,9 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.terxminator.app.AppViewModel
+import dev.terxminator.app.Diagnostics
 import dev.terxminator.app.FractionRect
+import dev.terxminator.app.InputTrace
 import dev.terxminator.app.TermlibBackend
 import dev.terxminator.app.Tile
 import dev.terxminator.app.TilingLayout
@@ -89,6 +91,7 @@ fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Mod
         if (!touching && keyboardOwner != focused?.id) {
             modifiers.release()
             keyboardOwner = focused?.id
+            Diagnostics.log("Teclado en la ventana ${focused?.id}")
         }
     }
     var resizing by remember { mutableStateOf(false) }
@@ -276,6 +279,10 @@ private fun Window(
                     modifier = Modifier.fillMaxSize().clipToBounds(),
                     keyboardEnabled = hasKeyboard,
                     modifierManager = modifiers,
+                    onInterceptKey = {
+                        InputTrace.terminal(it.nativeKeyEvent)
+                        false
+                    },
                     // El servidor recibe un solo tamaño, al soltar la separación.
                     resizeSuspended = resizing,
                 )
