@@ -22,6 +22,12 @@ class StickyModifiers : ModifierManager {
         if (alt == StickyState.ONCE) alt = StickyState.OFF
     }
 
+    /** También los fijos: al cambiar de ventana, un Ctrl olvidado actuaría sobre otro servidor. */
+    fun release() {
+        ctrl = StickyState.OFF
+        alt = StickyState.OFF
+    }
+
     /** Máscara de modificadores de libvterm. */
     val mask: Int get() = (if (isAltActive()) ALT else 0) or (if (isCtrlActive()) CTRL else 0)
 

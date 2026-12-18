@@ -55,10 +55,11 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
     Column(modifier) {
         Text(state.path, Modifier.padding(12.dp), style = MaterialTheme.typography.titleSmall)
         Row {
-            TextButton(enabled = idle, onClick = { uploadFiles.launch(arrayOf("*/*")) }) { Text("Subir") }
-            TextButton(enabled = idle, onClick = { uploadTree.launch(null) }) { Text("Subir carpeta") }
-            // Cerrar no detiene las transferencias: siguen en segundo plano.
-            TextButton(onClick = model::hideFiles) { Text("Cerrar") }
+            TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { uploadFiles.launch(arrayOf("*/*")) }) { Text("Subir") }
+            TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { uploadTree.launch(null) }) { Text("Subir carpeta") }
+            if (state.path.isEmpty()) {
+                TextButton(enabled = idle, onClick = { model.loadFiles(session) }) { Text("Reintentar") }
+            }
         }
         transfers.filter { it.sessionId == session.id }.forEach { TransferRow(it, model) }
         state.busy?.let {

@@ -33,6 +33,9 @@ class TerxApp : Application() {
     /** Siguen aunque se cierre la pantalla; se cancelan al cerrar su sesión. */
     val transfers by lazy { TransferManager(CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
 
+    /** La disposición de las ventanas; sobrevive al giro igual que las sesiones. */
+    val workspace = Workspace()
+
     private val connector by lazy { SshConnector(data.hostKeys) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -57,7 +60,10 @@ class TerxApp : Application() {
             var open = emptySet<Long>()
             sessions.sessions.collect { list ->
                 val now = list.mapTo(HashSet()) { it.id }
-                (open - now).forEach(transfers::cancelSession)
+                (open - now).forEach {
+                    transfers.cancelSession(it)
+                    workspace.closeSession(it)
+                }
                 open = now
             }
         }
@@ -92,6 +98,9 @@ class TerxApp : Application() {
     /** Abre la sesión y arranca el servicio que evita que el sistema mate el proceso. */
     fun openSession(profile: SshProfile): TerminalSession {
         val transport = SshTransport.factory(connector, profile, data.hostKeys) { data.profiles.credentialsFor(profile) }
-        return sessions.open(transport).also { SessionService.start(this) }
+        return sessions.open(transport).also {
+            workspace.open(WindowContent.Terminal(it.id))
+            SessionService.start(this)
+        }
     }
 }

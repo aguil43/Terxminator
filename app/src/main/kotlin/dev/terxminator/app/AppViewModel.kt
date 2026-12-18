@@ -43,32 +43,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val profiles = app.data.profiles.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val keys = app.data.keys.keys.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val _selected = MutableStateFlow<Long?>(null)
-    val selected: StateFlow<Long?> = _selected.asStateFlow()
+    val workspace = app.workspace
 
-    private val _files = MutableStateFlow<FilesState?>(null)
-    val files: StateFlow<FilesState?> = _files.asStateFlow()
+    /** Contenido de las ventanas de archivos, por sesión. */
+    private val _files = MutableStateFlow<Map<Long, FilesState>>(emptyMap())
+    val files: StateFlow<Map<Long, FilesState>> = _files.asStateFlow()
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    private var filesJob: Job? = null
+    private val filesJobs = mutableMapOf<Long, Job>()
 
     fun dismissMessage() { _message.value = null }
 
-    fun select(id: Long) {
-        if (_selected.value != id) hideFiles()
-        _selected.value = id
+    /** Trae al frente la ventana del terminal de la sesión. */
+    fun select(id: Long) = workspace.open(WindowContent.Terminal(id))
+
+    fun open(profile: SshProfile) { app.openSession(profile) }
+
+    /** Al cerrarse la sesión, TerxApp cierra sus ventanas. */
+    fun close(session: TerminalSession) {
+        forgetFiles(session.id)
+        app.sessions.close(session.id)
     }
 
-    fun open(profile: SshProfile) = select(app.openSession(profile).id)
-
-    fun close(session: TerminalSession) {
-        if (_selected.value == session.id) {
-            hideFiles()
-            _selected.value = null
+    /** Cerrar un terminal termina su sesión; cerrar los archivos, no. */
+    fun closeWindow(window: WindowState, session: TerminalSession) = when (window.content) {
+        is WindowContent.Terminal -> close(session)
+        is WindowContent.Files -> {
+            forgetFiles(session.id)
+            workspace.close(window.id)
         }
-        app.sessions.close(session.id)
     }
 
     fun save(profile: SshProfile, password: CharArray?) = launchReporting {
@@ -120,9 +125,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // Al terminar una transferencia: refrescar la carpeta si está a la vista y avisar del resultado.
         viewModelScope.launch {
             app.transfers.finished.collect { transfer ->
-                val state = _files.value
+                val state = _files.value[transfer.sessionId]
                 val session = sessions.value.firstOrNull { it.id == transfer.sessionId }
-                if (session != null && state?.sessionId == transfer.sessionId && state.path == transfer.remoteDir) {
+                if (session != null && state?.path == transfer.remoteDir) {
                     files(session, "Actualizando…") { null }
                 }
                 when (val status = transfer.status) {
@@ -134,12 +139,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun showFiles(session: TerminalSession) = files(session, "Abriendo…") { it.home() }
+    /** Abre la ventana de archivos, que pide su contenido con [loadFiles]. */
+    fun showFiles(session: TerminalSession) = workspace.open(WindowContent.Files(session.id))
 
-    fun hideFiles() {
-        filesJob?.cancel()
-        _files.value = null
+    fun loadFiles(session: TerminalSession) = files(session, "Abriendo…") { it.home() }
+
+    private fun forgetFiles(sessionId: Long) {
+        filesJobs.remove(sessionId)?.cancel()
+        _files.update { it - sessionId }
     }
+
+    private fun updateFiles(sessionId: Long, change: (FilesState) -> FilesState) =
+        _files.update { all -> all[sessionId]?.let { all + (sessionId to change(it)) } ?: all }
 
     fun browse(session: TerminalSession, path: String) = files(session, "Cargando…") { it.resolve(path) }
 
@@ -164,16 +175,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissTransfer(id: Long) = app.transfers.dismiss(id)
 
     private fun upload(session: TerminalSession, label: String, sources: () -> List<LocalSource>) {
-        val target = _files.value?.takeIf { it.sessionId == session.id }?.path ?: return
+        val target = _files.value[session.id]?.path ?: return
         app.transfers.upload(session, label, target, sources)
     }
 
-    /** Una operación cada vez. [action] devuelve la ruta que mostrar, o null para seguir en la actual. */
+    /** Una operación cada vez por sesión. [action] devuelve la ruta que mostrar, o null para seguir en la actual. */
     private fun files(session: TerminalSession, label: String, action: suspend (SftpSession) -> String?) {
-        val current = _files.value?.takeIf { it.sessionId == session.id } ?: FilesState(session.id)
+        val current = _files.value[session.id] ?: FilesState(session.id)
         if (current.busy != null) return
-        _files.value = current.copy(busy = label)
-        filesJob = launchReporting {
+        _files.update { it + (session.id to current.copy(busy = label)) }
+        filesJobs[session.id] = launchReporting {
             var path = current.path
             try {
                 val sftp = (session.files ?: throw IOException("Esta sesión no ofrece archivos")).sftp()
@@ -183,11 +194,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     // También tras un fallo: la operación pudo completarse a medias.
                     if (path.isNotEmpty()) {
                         val entries = sftp.list(path)
-                        _files.update { it?.copy(path = path, entries = entries) }
+                        updateFiles(session.id) { it.copy(path = path, entries = entries) }
                     }
                 }
             } finally {
-                _files.update { if (it?.sessionId == session.id) it.copy(busy = null) else it }
+                updateFiles(session.id) { it.copy(busy = null) }
             }
         }
     }
