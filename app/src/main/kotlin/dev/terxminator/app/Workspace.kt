@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import java.util.concurrent.atomic.AtomicLong
 
 sealed interface WindowContent {
@@ -38,6 +39,8 @@ data class TilingLayout(
     val windows: List<WindowState> = emptyList(),
     val focusedId: Long? = null,
     val maximized: Boolean = false,
+    /** Al contrario de lo habitual en esa orientación, como pasar de MonadTall a MonadWide. */
+    val flipped: Boolean = false,
     val mainRatio: Float = 0.5f,
 ) {
     val visible: List<WindowState> get() = windows.filterNot { it.minimized }
@@ -110,6 +113,30 @@ class Workspace {
 
     /** Alterna entre el mosaico y ver solo esta ventana. */
     fun toggleMaximized(id: Long) = _layout.update { it.withFocus(id).copy(maximized = !it.maximized) }
+
+    /** Rota entre mosaico, mosaico girado y maximizada. Devuelve el nombre de la nueva. */
+    fun nextArrangement(): String {
+        val next = _layout.updateAndGet {
+            when {
+                it.maximized -> it.copy(maximized = false, flipped = false)
+                it.flipped -> it.copy(maximized = true)
+                else -> it.copy(flipped = true)
+            }
+        }
+        return when {
+            next.maximized -> "Maximizada"
+            next.flipped -> "Mosaico girado"
+            else -> "Mosaico"
+        }
+    }
+
+    /** Enfoca la visible que está [step] puestos más allá, dando la vuelta al llegar al final. */
+    fun focusNeighbor(step: Int) = _layout.update { layout ->
+        val visible = layout.visible
+        if (visible.isEmpty()) return@update layout
+        val current = visible.indexOfFirst { it.id == layout.focusedId }
+        layout.copy(focusedId = visible[(current + step).mod(visible.size)].id)
+    }
 
     /** Intercambia el sitio de dos ventanas. */
     fun swap(a: Long, b: Long) = _layout.update { layout ->

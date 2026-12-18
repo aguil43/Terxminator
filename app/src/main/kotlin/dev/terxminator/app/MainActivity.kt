@@ -8,9 +8,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,6 +42,39 @@ class MainActivity : ComponentActivity() {
             askToRunInBackground()
         }
     }
+
+    private val model: AppViewModel by viewModels()
+
+    /** Teclas cuya pulsación fue un atajo: al soltarlas tampoco deben llegar al terminal. */
+    private val shortcutKeys = mutableSetOf<Int>()
+
+    /** Aquí, y no en el terminal, para que los atajos funcionen también sin ninguna ventana. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP && shortcutKeys.remove(event.keyCode)) return true
+        val shortcut = Shortcut.of(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.isMetaPressed && event.repeatCount == 0 &&
+            !KeyEvent.isModifierKey(event.keyCode)
+        ) {
+            // Si un atajo no responde, el registro dice si el sistema llegó a entregarlo.
+            Diagnostics.log("Meta + ${KeyEvent.keyCodeToString(event.keyCode)} (shift=${event.isShiftPressed}): ${shortcut ?: "sin atajo"}")
+        }
+        if (shortcut == null || event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        shortcutKeys += event.keyCode
+        if (event.repeatCount == 0) run(shortcut)
+        return true
+    }
+
+    private fun run(shortcut: Shortcut) = when (shortcut) {
+        Shortcut.NEW_TERMINAL -> model.openDefaultTerminal()
+        Shortcut.NEXT_ARRANGEMENT -> {
+            arrangementToast?.cancel()
+            arrangementToast = Toast.makeText(this, model.workspace.nextArrangement(), Toast.LENGTH_SHORT).also { it.show() }
+        }
+        Shortcut.NEXT_WINDOW -> model.workspace.focusNeighbor(1)
+        Shortcut.PREVIOUS_WINDOW -> model.workspace.focusNeighbor(-1)
+    }
+
+    private var arrangementToast: Toast? = null
 
     /** Algunos fabricantes cortan la red en segundo plano aunque haya un servicio en primer plano. */
     @SuppressLint("BatteryLife") // mantener la sesión SSH abierta es la función principal de la app

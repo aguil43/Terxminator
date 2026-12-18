@@ -81,6 +81,26 @@ class WorkspaceTest {
         assertEquals(3, frames().size)
     }
 
+    @Test fun `rotar la disposicion pasa por las tres y vuelve`() {
+        open(1, 2)
+        workspace.nextArrangement()
+        assertEquals(true to false, layout.flipped to layout.maximized)
+        workspace.nextArrangement()
+        assertEquals(1, frames().size)
+        workspace.nextArrangement()
+        assertEquals(false to false, layout.flipped to layout.maximized)
+    }
+
+    @Test fun `pasar de ventana da la vuelta y salta las minimizadas`() {
+        open(1, 2, 3)
+        workspace.minimize(id(2))
+        workspace.focus(id(3))
+        workspace.focusNeighbor(1)
+        assertEquals(Terminal(1), layout.focused?.content)
+        workspace.focusNeighbor(-1)
+        assertEquals(Terminal(3), layout.focused?.content)
+    }
+
     @Test fun `intercambiar cambia las ventanas de sitio, no el tamano de los sitios`() {
         open(1, 2, 3)
         workspace.setStackShare(id(2), id(3), 0.7f)

@@ -1,15 +1,18 @@
 package dev.terxminator.app
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.terxminator.app.ui.ProfileForm
 import dev.terxminator.session.TerminalSession
+import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.session.ssh.files
 import dev.terxminator.ssh.LocalSource
 import dev.terxminator.ssh.RemoteEntry
@@ -38,6 +41,7 @@ data class FilesState(
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as TerxApp
     private val resolver = application.contentResolver
+    private val prefs = application.getSharedPreferences("terminal", Context.MODE_PRIVATE)
 
     val sessions = app.sessions.sessions
     val profiles = app.data.profiles.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -59,7 +63,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Trae al frente la ventana del terminal de la sesión. */
     fun select(id: Long) = workspace.open(WindowContent.Terminal(id))
 
-    fun open(profile: SshProfile) { app.openSession(profile) }
+    fun open(profile: SshProfile) {
+        app.openSession(profile)
+        prefs.edit { putLong(LAST_PROFILE, profile.id) }
+    }
+
+    /**
+     * Terminal nuevo sin elegir nada: el perfil de la ventana enfocada, el último abierto o el único
+     * que haya. Cuando existan sesiones locales, este es el punto que abrirá una.
+     */
+    fun openDefaultTerminal() {
+        val focusedSession = workspace.layout.value.focused?.content?.sessionId
+        val focused = sessions.value.firstOrNull { it.id == focusedSession }?.transport as? SshTransport
+        val saved = profiles.value
+        val profile = saved.firstOrNull { it.id == focused?.profile?.id }
+            ?: saved.firstOrNull { it.id == prefs.getLong(LAST_PROFILE, -1) }
+            ?: saved.singleOrNull()
+        if (profile != null) open(profile) else _message.value = "Abre primero un perfil desde el menú ☰"
+    }
 
     /** Al cerrarse la sesión, TerxApp cierra sus ventanas. */
     fun close(session: TerminalSession) {
@@ -212,4 +233,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _message.value = e.message ?: e.javaClass.simpleName
         }
     }
+
+    private companion object { const val LAST_PROFILE = "last_profile" }
 }

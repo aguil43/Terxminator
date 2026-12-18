@@ -74,7 +74,8 @@ fun WindowHost(model: AppViewModel, modifier: Modifier = Modifier) {
     val byId = sessions.associateBy { it.id }
     val layout = all.retain { it.content.sessionId in byId }
     // Según la pantalla y no el área: con el teclado abierto, el área cambia de proporción.
-    val sideBySide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val sideBySide = landscape != layout.flipped
     val tiles = layout.tiles(sideBySide)
     val focused = layout.focused
     val modifiers = remember { StickyModifiers() }
