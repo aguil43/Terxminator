@@ -15,13 +15,17 @@ import java.time.temporal.ChronoUnit
 
 /** Últimos eventos del proceso, solo en memoria, para explicar cortes sin depender de adb. */
 object Diagnostics {
-    private const val MAX_EVENTS = 200
+    private const val MAX_EVENTS = 1000
     private val _events = MutableStateFlow<List<String>>(emptyList())
     val events: StateFlow<List<String>> = _events.asStateFlow()
 
     fun log(event: String) {
         val line = "${LocalTime.now().truncatedTo(ChronoUnit.MILLIS)} $event"
         _events.update { (it + line).takeLast(MAX_EVENTS) }
+    }
+
+    fun clear() {
+        _events.value = emptyList()
     }
 
     /** Lo que el sistema permite a la app en este momento. */

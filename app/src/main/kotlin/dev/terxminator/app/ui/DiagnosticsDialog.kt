@@ -2,6 +2,7 @@ package dev.terxminator.app.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -38,6 +39,11 @@ fun DiagnosticsDialog(onClose: () -> Unit) {
                     .setPrimaryClip(ClipData.newPlainText("Registro de Terxminator", report))
             }) { Text("Copiar") }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = Diagnostics::clear) { Text("Vaciar") }
+                TextButton(onClick = onClose) { Text("Cerrar") }
+            }
+        },
     )
 }
