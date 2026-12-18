@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private val shortcutKeys = mutableSetOf<Int>()
 
     /** Respaldo de [KeyRoot], que no recibe nada si ningún elemento de la pantalla tiene el foco. */
+    @SuppressLint("RestrictedApi") // falso positivo: es API pública de Activity
     override fun dispatchKeyEvent(event: KeyEvent) = handleKey(event) || super.dispatchKeyEvent(event)
 
     /** true si la tecla es de un atajo y no debe seguir hacia el terminal. */

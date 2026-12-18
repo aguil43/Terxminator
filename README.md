@@ -4,9 +4,9 @@ Terminal SSH y gestor de archivos SFTP para tablets Android. El proyecto se desa
 
 ## Estado actual
 
-**Versión 1.0.0: Fase 1 (base de conexión) concluida y aprobada** el 17 de diciembre de 2026, tras probarla
-en una tablet real (HUAWEI SLG-W09, Android 12). Los tests de red y de sesión pasan con un servidor SSH
-embebido.
+**Versión 1.1.0: Fase 2 (ventanas y uso con Neovim remoto) terminada, pendiente de aprobación.** La Fase 1
+(base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0. Todo se prueba en una tablet
+real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servidor SSH embebido.
 
 | Requisito | Estado |
 |---|---|
@@ -16,10 +16,41 @@ embebido.
 | Reconexión automática | Confirmada en la tablet tras perder WiFi o Tailscale |
 | Conservar conexiones al girar o redimensionar | Confirmado en la tablet |
 | Conservar conexiones en segundo plano | Confirmado en la tablet; en Huawei requiere un ajuste (ver abajo) |
-| Entrada con Microsoft SwiftKey | Confirmada en la tablet, acentos incluidos |
-| Varias sesiones abiertas | Confirmado en la tablet con dos; se muestra una cada vez |
-| Ventanas en cascada | Pendiente |
-| Barra de teclas (Esc, Ctrl, Tab, flechas) | Pendiente |
+| Entrada con Microsoft SwiftKey y Neovim remoto | Confirmada en la tablet, acentos incluidos |
+| Varias sesiones a la vez, en mosaico | Confirmado en la tablet |
+| Barra de teclas (Esc, Ctrl, Alt, Tab, flechas) | Confirmada en la tablet |
+| Atajos de teclado físico | Confirmados en la tablet con un Magnetic Keyboard de Huawei |
+| Barra lateral plegable y uso en vertical | Confirmado en la tablet |
+| Transferencias que siguen al cerrar la pantalla | Implementado; falta probarlo con archivos grandes |
+| Shell local y Neovim local | Fase posterior |
+
+## Uso
+
+### Ventanas
+
+Las ventanas forman un mosaico, como en MonadTall de qtile: una principal y una pila con las demás. Se
+enfocan al tocarlas y se redimensionan arrastrando la separación entre ellas. En horizontal la principal va
+a la izquierda; en vertical, arriba.
+
+El botón `⋯` de la barra inferior muestra las acciones de la ventana enfocada: archivos, principal, maximizar,
+minimizar y cerrar. Las que no se ven quedan en una franja encima de la barra.
+
+Cerrar un terminal termina su sesión SSH, y al terminar la shell (`exit`) se cierra su ventana. Si falla la
+conexión, la ventana se conserva con el error y un botón para reconectar.
+
+### Barra de teclas
+
+`Ctrl` y `Alt` valen para la siguiente tecla; con una pulsación larga quedan fijos hasta volver a tocarlos.
+Se sueltan al cambiar de ventana. `Esc` se envía siempre sin modificadores.
+
+### Atajos de teclado físico
+
+| Atajo | Acción |
+|---|---|
+| `Ctrl` + `Shift` + `Enter` | Terminal nuevo, con el perfil de la ventana enfocada o el último abierto |
+| `Ctrl` + `Shift` + `W` | Cerrar la ventana enfocada, sin confirmación |
+| `Ctrl` + `Shift` + `Tab` o `L` | Rotar la disposición: mosaico, mosaico girado, maximizada |
+| `Ctrl` + `Shift` + flechas | Cambiar de ventana |
 
 ## Datos técnicos
 
@@ -29,7 +60,7 @@ embebido.
 | Android mínimo | 9 (API 28) |
 | `targetSdk` / `compileSdk` | 36 / 37.1 |
 | Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
-| Identificador | `dev.terxminator.app`, versión 1.0.0 |
+| Identificador | `dev.terxminator.app`, versión 1.1.0 |
 
 ### Librerías principales
 
@@ -57,7 +88,7 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 | `core/ssh` | Kotlin puro | Conexión, autenticación, claves de host, shell, SFTP y reconexión |
 | `core/session` | Kotlin puro | Estado de cada sesión, `SessionManager` y el transporte SSH de las sesiones |
 | `core/data` | Android | Perfiles, llaves y hosts conocidos; cifrado de secretos |
-| `app` | Android | Interfaz, servicio en primer plano y adaptadores |
+| `app` | Android | Interfaz, ventanas, transferencias, servicio en primer plano y adaptadores |
 
 Clases por las que empezar a leer:
 
@@ -68,9 +99,11 @@ Clases por las que empezar a leer:
 - `SshTransport`: el transporte SSH de una sesión. Ofrece además archivos (`RemoteFiles`) y confirmación
   de claves de host (`HostKeyVerifier`).
 - `SftpSession`: operaciones y transferencias de archivos.
+- `Workspace`: disposición de las ventanas, sin dependencias de la interfaz. La dibuja `WindowHost`.
+- `TransferManager`: cola de transferencias SFTP, independiente de la pantalla.
 - `TermlibBackend`: adaptador que conecta la sesión con termlib.
 
-Las sesiones pertenecen al proceso (`TerxApp`), no a la pantalla. Al girar la tablet se recrea la
+Las sesiones, las ventanas y las transferencias pertenecen al proceso (`TerxApp`), no a la pantalla. Al girar la tablet se recrea la
 interfaz, pero la conexión y el contenido del terminal siguen vivos. `SessionService` mantiene la app en
 primer plano mientras haya sesiones abiertas.
 
@@ -81,10 +114,10 @@ primer plano mientras haya sesiones abiertas.
 2. **Separar red, estado e interfaz.** Cada capa es un módulo. La red y el estado no dependen de Android,
    por lo que se pueden probar en un PC.
 3. **Entrada de texto.** termlib ya trata el texto en composición y las pulsaciones duplicadas de algunos
-   teclados. Queda comprobarlo con SwiftKey. La barra de teclas no forma parte de esta fase.
+   teclados. Comprobado con SwiftKey.
 4. **Conservar conexiones.** Los cambios de tamaño solo se notifican al servidor.
 
-### Decisiones añadidas en esta fase
+### Decisiones de la Fase 1
 
 - **Claves de host:** la primera conexión pide confirmar la huella SHA-256. Si la clave cambia, se bloquea.
 - **Secretos:** contraseñas, llaves y passphrases se cifran con AES-GCM y una clave de Android Keystore.
@@ -102,10 +135,22 @@ primer plano mientras haya sesiones abiertas.
 - **Transferencias:** no sobrescriben archivos. Los enlaces a carpetas se omiten para evitar ciclos y se
   indican al terminar una descarga.
 - **`targetSdk` 36:** con 37, Android exige un permiso adicional para conectar con equipos de la red local.
-- **Interfaz mínima:** sirve para probar la fase y se sustituirá por las ventanas en cascada.
-
 - **Registro:** el botón «Registro» muestra los últimos eventos de red, sesiones y segundo plano. Solo está
   en memoria y se puede copiar; puede incluir nombres de servidores.
+
+### Decisiones de la Fase 2
+
+- **Una conexión SSH por ventana**, sin compartirla entre ventanas del mismo perfil.
+- **Transporte desacoplado:** `TerminalSession` no conoce SSH, para admitir sesiones locales más adelante.
+- **Mosaico en lugar de cascada:** las ventanas nunca se tapan. La cascada llegó a implementarse y se descartó.
+- **Foco:** la barra inferior no usa botones ni menús emergentes, que podrían quitar al terminal su conexión
+  con el teclado. Este cambia de ventana al levantar el dedo.
+- **Tamaño de la PTY:** los cambios seguidos se agrupan (100 ms) y al arrastrar una separación se envía uno.
+- **Acento pendiente:** se descarta ante Esc, flechas o Ctrl+letra, para que no se escriba en Neovim.
+- **Atajos con Ctrl+Shift:** las combinaciones con la tecla Windows no llegaban a la app en la tablet de
+  pruebas.
+- **Transferencias:** una cada vez por sesión. Si la sesión se cierra o reconecta, fallan y lo indican.
+- **Formulario de perfil:** el borrador sobrevive al giro solo en memoria, porque contiene secretos.
 
 ### Segundo plano en Huawei
 
@@ -121,30 +166,27 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 
 ### Limitaciones conocidas
 
-- En vertical, el contenido se sale del borde. Se tratará cuando la barra lateral se pueda cerrar.
+- Durante las pruebas se vieron una vez letras dobles con SwiftKey, sin causa confirmada. No ha vuelto a
+  ocurrir. Si un teclado compone texto aunque termlib pida lo contrario, la librería podría repetirlo.
+- Al enfocar un terminal se abre siempre el teclado en pantalla; lo hace termlib.
+- Con el teclado en pantalla abierto y varias ventanas en horizontal, quedan bajas: conviene maximizar.
 - sshj 0.50 desactiva algoritmos antiguos como `ssh-rsa`; un servidor muy viejo puede no conectar.
-- El formulario de perfil se cierra al girar la tablet.
-- Las transferencias se cancelan si se cierra la pantalla de la app.
+- Las transferencias interrumpidas no se reanudan.
 - No se pueden borrar llaves importadas desde la interfaz.
 - Crear carpetas y renombrar existen en `SftpSession`, pero no en la interfaz.
-
-## Decisiones pendientes
-
-- Conexión SSH independiente por ventana (implementación actual) o compartida entre ventanas del mismo
-  perfil. Se decidirá antes de la Fase 2.
 
 ## Ejecutar el proyecto
 
 1. Instala la versión estable más reciente de Android Studio, compatible con AGP 9.5.
 2. Abre esta carpeta, espera a que termine la sincronización e instala el SDK 37.1 si lo solicita.
-3. Ejecuta los tests de red: clic derecho en `core/ssh/src/test` → **Run Tests**. Necesitan Linux o macOS,
+3. Ejecuta los tests de red: clic derecho en `core/ssh/src/test` o `core/session/src/test` → **Run Tests**. Necesitan Linux o macOS,
    pero no un dispositivo.
 4. Conecta una tablet con depuración USB, o crea un emulador, y ejecuta la configuración `app`.
 
 Desde la terminal, con `JAVA_HOME` apuntando a un JDK 17 o posterior y `ANDROID_HOME` al SDK:
 
 ```bash
-./gradlew :core:ssh:test
+./gradlew :core:ssh:test :core:session:test :app:testDebugUnitTest
 ./gradlew :app:assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:installDebug    # con la tablet conectada
 ```

@@ -12,8 +12,8 @@ android {
         // Con targetSdk 37 conectar a hosts de la LAN exige el permiso ACCESS_LOCAL_NETWORK:
         // subirlo implica pedir ese permiso en tiempo de ejecución.
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
     buildFeatures { compose = true }
     compileOptions {
