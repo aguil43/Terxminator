@@ -28,8 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.terxminator.app.AppViewModel
-import dev.terxminator.app.Diagnostics
-import dev.terxminator.app.KeyTrace
 import dev.terxminator.app.TermlibBackend
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
@@ -135,12 +133,6 @@ private fun SessionPane(session: TerminalSession, model: AppViewModel) {
             if (state is SessionState.Failed || state is SessionState.Ended) {
                 TextButton(onClick = session::reconnect) { Text("Reconectar") }
             }
-            var tracing by remember { mutableStateOf(KeyTrace.enabled) }
-            TextButton(onClick = {
-                tracing = !tracing
-                KeyTrace.enabled = tracing
-                Diagnostics.log("Traza de teclas " + if (tracing) "activada" else "desactivada")
-            }) { Text(if (tracing) "Traza: sí" else "Traza: no") }
             TextButton(onClick = { model.showFiles(session) }, enabled = state is SessionState.Online) {
                 Text("Archivos")
             }
@@ -149,10 +141,6 @@ private fun SessionPane(session: TerminalSession, model: AppViewModel) {
             terminalEmulator = (session.backend as TermlibBackend).emulator,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             keyboardEnabled = true,
-            onInterceptKey = { event ->
-                KeyTrace.key(event.nativeKeyEvent)
-                false
-            },
         )
     }
     if (state is SessionState.Online) HuaweiNotice()

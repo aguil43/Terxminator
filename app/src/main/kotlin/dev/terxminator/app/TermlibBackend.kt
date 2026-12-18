@@ -11,25 +11,12 @@ class TermlibBackend(
     onInput: (ByteArray) -> Unit,
     onResize: (TermSize) -> Unit,
 ) : TerminalBackend {
-    private val modes = TerminalModeWatcher(Diagnostics::log)
-
-    private val accents = DeadAccentFilter { data ->
-        KeyTrace.input("envío", data)
-        onInput(data)
-    }
-
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
-        onKeyboardInput = { data ->
-            KeyTrace.input("termlib", data)
-            accents.accept(data)
-        },
+        onKeyboardInput = DeadAccentFilter(onInput)::accept,
         onResize = { onResize(TermSize(cols = it.columns, rows = it.rows)) },
     )
 
-    override fun feed(data: ByteArray) {
-        if (KeyTrace.enabled) modes.scan(data)
-        emulator.writeInput(data)
-    }
+    override fun feed(data: ByteArray) = emulator.writeInput(data)
 
     override fun close() = emulator.close()
 }
