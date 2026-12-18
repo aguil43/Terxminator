@@ -31,6 +31,8 @@ import dev.terxminator.app.AppViewModel
 import dev.terxminator.app.TermlibBackend
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
+import dev.terxminator.session.ssh.files
+import dev.terxminator.session.ssh.hostKeys
 import dev.terxminator.ssh.SshFailure
 import dev.terxminator.ssh.SshProfile
 import org.connectbot.terminal.Terminal
@@ -117,7 +119,7 @@ private fun SessionRow(session: TerminalSession, selected: Boolean, onSelect: ()
     Row(Modifier.fillMaxWidth().clickable(onClick = onSelect), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
             val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            Text("${session.id} · ${session.profile.label}", color = color)
+            Text("${session.id} · ${session.title}", color = color)
             Text(state.describe(), style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = onClose) { Text("Cerrar") }
@@ -133,7 +135,7 @@ private fun SessionPane(session: TerminalSession, model: AppViewModel) {
             if (state is SessionState.Failed || state is SessionState.Ended) {
                 TextButton(onClick = session::reconnect) { Text("Reconectar") }
             }
-            TextButton(onClick = { model.showFiles(session) }, enabled = state is SessionState.Online) {
+            TextButton(onClick = { model.showFiles(session) }, enabled = state is SessionState.Online && session.files != null) {
                 Text("Archivos")
             }
         }
@@ -144,17 +146,18 @@ private fun SessionPane(session: TerminalSession, model: AppViewModel) {
         )
     }
     if (state is SessionState.Online) HuaweiNotice()
-    when (val failure = (state as? SessionState.Failed)?.failure) {
-        is SshFailure.HostKeyUnknown -> AlertDialog(
+    val hostKeys = session.hostKeys
+    when (val failure = (state as? SessionState.Failed)?.cause) {
+        is SshFailure.HostKeyUnknown -> if (hostKeys != null) AlertDialog(
             onDismissRequest = { },
             title = { Text("¿Confiar en ${failure.key.host}?") },
             text = { Text("Es la primera conexión. Comprueba la huella ${failure.key.type}:\n\n${failure.key.fingerprint}") },
             confirmButton = {
-                TextButton(onClick = { model.run { session.trustHostKey(failure) } }) { Text("Confiar") }
+                TextButton(onClick = { model.run { hostKeys.trust(failure) } }) { Text("Confiar") }
             },
             dismissButton = { TextButton(onClick = { model.close(session) }) { Text("Cancelar") } },
         )
-        is SshFailure.HostKeyChanged -> AlertDialog(
+        is SshFailure.HostKeyChanged -> if (hostKeys != null) AlertDialog(
             onDismissRequest = { },
             title = { Text("La clave de ${failure.key.host} ha cambiado") },
             text = {
@@ -165,7 +168,7 @@ private fun SessionPane(session: TerminalSession, model: AppViewModel) {
             },
             confirmButton = { TextButton(onClick = { model.close(session) }) { Text("Desconectar") } },
             dismissButton = {
-                TextButton(onClick = { model.run { session.forgetHostKey() } }) { Text("Olvidar la anterior") }
+                TextButton(onClick = { model.run { hostKeys.forgetHostKey() } }) { Text("Olvidar la anterior") }
             },
         )
         else -> Unit
@@ -176,6 +179,6 @@ private fun SessionState.describe(): String = when (this) {
     SessionState.Connecting -> "Conectando…"
     SessionState.Online -> "Conectada"
     is SessionState.Reconnecting -> "Reconectando (intento $attempt): $cause"
-    is SessionState.Failed -> "Error: ${failure.message}"
+    is SessionState.Failed -> "Error: $message"
     is SessionState.Ended -> "Terminada" + (exitStatus?.let { " (código $it)" } ?: "")
 }

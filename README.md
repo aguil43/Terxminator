@@ -55,7 +55,7 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 | Módulo | Tipo | Contenido |
 |---|---|---|
 | `core/ssh` | Kotlin puro | Conexión, autenticación, claves de host, shell, SFTP y reconexión |
-| `core/session` | Kotlin puro | Estado de cada sesión y `SessionManager` |
+| `core/session` | Kotlin puro | Estado de cada sesión, `SessionManager` y el transporte SSH de las sesiones |
 | `core/data` | Android | Perfiles, llaves y hosts conocidos; cifrado de secretos |
 | `app` | Android | Interfaz, servicio en primer plano y adaptadores |
 
@@ -63,7 +63,10 @@ Clases por las que empezar a leer:
 
 - `SshConnector`: abre y autentica una conexión.
 - `SshLink`: la vigila y decide cuándo reintentar.
-- `TerminalSession`: une la conexión con el emulador y publica el estado de la sesión.
+- `TerminalSession`: une un transporte con el emulador y publica el estado de la sesión. No depende de
+  SSH: solo conoce `TerminalTransport`, para admitir sesiones locales más adelante.
+- `SshTransport`: el transporte SSH de una sesión. Ofrece además archivos (`RemoteFiles`) y confirmación
+  de claves de host (`HostKeyVerifier`).
 - `SftpSession`: operaciones y transferencias de archivos.
 - `TermlibBackend`: adaptador que conecta la sesión con termlib.
 

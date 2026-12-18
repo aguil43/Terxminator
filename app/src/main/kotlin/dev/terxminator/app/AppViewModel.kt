@@ -6,6 +6,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.terxminator.session.TerminalSession
+import dev.terxminator.session.ssh.files
 import dev.terxminator.ssh.LocalSource
 import dev.terxminator.ssh.RemoteEntry
 import dev.terxminator.ssh.SftpSession
@@ -139,7 +140,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         filesJob = launchReporting {
             var path = current.path
             try {
-                val sftp = session.sftp()
+                val sftp = (session.files ?: throw IOException("Esta sesión no ofrece archivos")).sftp()
                 try {
                     path = action(sftp) ?: path
                 } finally {

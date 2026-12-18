@@ -9,6 +9,7 @@ import android.os.Bundle
 import dev.terxminator.data.DataStore
 import dev.terxminator.session.SessionManager
 import dev.terxminator.session.TerminalSession
+import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.ssh.SshConnector
 import dev.terxminator.ssh.SshProfile
 import kotlinx.coroutines.CoroutineScope
@@ -24,13 +25,12 @@ class TerxApp : Application() {
 
     val sessions by lazy {
         SessionManager(
-            connector = SshConnector(data.hostKeys),
-            hostKeys = data.hostKeys,
-            credentialsFor = data.profiles::credentialsFor,
             backendFactory = ::TermlibBackend,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         )
     }
+
+    private val connector by lazy { SshConnector(data.hostKeys) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -79,6 +79,8 @@ class TerxApp : Application() {
     }
 
     /** Abre la sesión y arranca el servicio que evita que el sistema mate el proceso. */
-    fun openSession(profile: SshProfile): TerminalSession =
-        sessions.open(profile).also { SessionService.start(this) }
+    fun openSession(profile: SshProfile): TerminalSession {
+        val transport = SshTransport.factory(connector, profile, data.hostKeys) { data.profiles.credentialsFor(profile) }
+        return sessions.open(transport).also { SessionService.start(this) }
+    }
 }

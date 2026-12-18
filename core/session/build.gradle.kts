@@ -12,4 +12,6 @@ dependencies {
     api(project(":core:ssh"))
 
     testImplementation(libs.junit)
+    testImplementation(libs.mina.sshd.core)
+    testImplementation(libs.mina.sshd.sftp)
 }
