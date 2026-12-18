@@ -4,7 +4,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 
 /**
- * Diagnóstico temporal de las letras dobles: por dónde entra cada pulsación y qué sale al servidor.
+ * Diagnóstico de las letras dobles, hasta confirmar [ImeEchoFilter]: por dónde entra cada pulsación y qué sale al servidor.
  * Nunca anota el texto, solo si es igual al anterior, así que puede estar siempre activo.
  */
 object InputTrace {

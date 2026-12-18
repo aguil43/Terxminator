@@ -4,8 +4,8 @@ Terminal SSH y gestor de archivos SFTP para tablets Android. El proyecto se desa
 
 ## Estado actual
 
-**Versión 1.1.0: Fase 2 (ventanas y uso con Neovim remoto) en pruebas, pendiente de aprobación.** La Fase 1
-(base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0. Todo se prueba en una tablet
+**Versión 1.1.0: Fase 2 (ventanas y uso con Neovim remoto) concluida y aprobada el 18 de diciembre de 2026.**
+La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0. Todo se prueba en una tablet
 real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servidor SSH embebido.
 
 | Requisito | Estado |
@@ -167,7 +167,8 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 ### Limitaciones conocidas
 
 - Con teclado físico, SwiftKey a veces devuelve teclas que ya ha escrito y salían dobles. `ImeEchoFilter` las
-  descarta; falta confirmarlo en la tablet. El registro anota por dónde entra cada pulsación, sin el texto.
+  descarta. En la tablet no han vuelto a salir, pero el fallo tampoco se ha repetido desde entonces, así que
+  el filtro está sin confirmar. Si vuelve, copiar el registro: anota cada pulsación, sin el texto.
 - Al enfocar un terminal se abre siempre el teclado en pantalla; lo hace termlib.
 - Con el teclado en pantalla abierto y varias ventanas en horizontal, quedan bajas: conviene maximizar.
 - sshj 0.50 desactiva algoritmos antiguos como `ssh-rsa`; un servidor muy viejo puede no conectar.
