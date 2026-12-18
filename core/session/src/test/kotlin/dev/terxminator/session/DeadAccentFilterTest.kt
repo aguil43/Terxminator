@@ -28,6 +28,12 @@ class DeadAccentFilterTest {
         assertEquals("´\r", sent("´", "\r"))
     }
 
+    @Test fun `descarta el acento ante Esc, flechas y Ctrl`() {
+        assertEquals("\u001b", sent("´", "\u001b"))
+        assertEquals("\u001bOA", sent("´", "\u001bOA"))
+        assertEquals("\u0017", sent("¨", "\u0017"))
+    }
+
     @Test fun `repetir el acento lo escribe una vez`() = assertEquals("´a", sent("´", "´", "a"))
 
     @Test fun `no altera el resto de la entrada`() {

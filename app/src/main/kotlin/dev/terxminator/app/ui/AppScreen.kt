@@ -169,11 +169,17 @@ private fun TopBar(model: AppViewModel, session: TerminalSession?, onMenu: () ->
 @Composable
 private fun SessionPane(session: TerminalSession, model: AppViewModel, modifier: Modifier) {
     val state by session.state.collectAsStateWithLifecycle()
-    Terminal(
-        terminalEmulator = (session.backend as TermlibBackend).emulator,
-        modifier = modifier,
-        keyboardEnabled = true,
-    )
+    val emulator = (session.backend as TermlibBackend).emulator
+    val modifiers = remember { StickyModifiers() }
+    Column(modifier) {
+        Terminal(
+            terminalEmulator = emulator,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            keyboardEnabled = true,
+            modifierManager = modifiers,
+        )
+        KeyBar(emulator, modifiers)
+    }
     if (state is SessionState.Online) HuaweiNotice()
     val hostKeys = session.hostKeys
     when (val failure = (state as? SessionState.Failed)?.cause) {

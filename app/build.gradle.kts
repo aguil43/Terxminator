@@ -41,4 +41,6 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.coroutines.android)
     implementation(libs.termlib)
+
+    testImplementation(libs.junit)
 }

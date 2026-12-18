@@ -20,10 +20,14 @@ class DeadAccentFilter(private val send: (ByteArray) -> Unit) {
         if (accent != null) {
             if (data.size == 1 && data[0] == DELETE) return // borra el acento, que aún no se había enviado
             if (text == accent) return send(data) // repetirlo es la forma de escribirlo suelto
-            if (!startsWithAccented(data, COMBINING.getValue(accent))) send(accent.toByteArray())
+            // Esc, flechas o Ctrl+letra: son órdenes; el acento delante se escribiría en Neovim.
+            if (!isCommand(data) && !startsWithAccented(data, COMBINING.getValue(accent))) send(accent.toByteArray())
         }
         if (text in COMBINING) pending = text else send(data)
     }
+
+    private fun isCommand(data: ByteArray) =
+        data.isNotEmpty() && data[0] in 0 until 0x20 && data[0] != ENTER && data[0] != TAB
 
     private fun startsWithAccented(data: ByteArray, combining: Char): Boolean {
         val first = data.toString(Charsets.UTF_8).take(1)
@@ -33,6 +37,8 @@ class DeadAccentFilter(private val send: (ByteArray) -> Unit) {
 
     private companion object {
         const val DELETE: Byte = 0x7f
+        const val ENTER: Byte = 0x0d
+        const val TAB: Byte = 0x09
         val COMBINING = mapOf("´" to '\u0301', "¨" to '\u0308')
     }
 }

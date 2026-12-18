@@ -2,6 +2,7 @@ package dev.terxminator.session
 
 import dev.terxminator.ssh.TermSize
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,8 +113,24 @@ class TerminalSession internal constructor(
         scope.launch { transport.close() }
     }
 
+    /**
+     * Agrupa los cambios seguidos (animación del teclado, giro): cada uno hace redibujar toda la
+     * pantalla a programas como Neovim. No repite el tamaño que el servidor ya tiene.
+     */
+    @OptIn(FlowPreview::class) // debounce
+    private suspend fun forwardResizes(channel: TerminalChannel, openedWith: TermSize) {
+        var sent = openedWith
+        size.debounce(RESIZE_SETTLE_MS).collect {
+            if (it != sent) {
+                channel.resize(it)
+                sent = it
+            }
+        }
+    }
+
     private suspend fun serveShell(endpoint: TerminalEndpoint): Int? = coroutineScope {
-        val channel = endpoint.openChannel(size.value)
+        val openedWith = size.value
+        val channel = endpoint.openChannel(openedWith)
         val keys = Channel<ByteArray>(Channel.UNLIMITED)
         try {
             transport.startupCommand?.takeIf { it.isNotBlank() }?.let { keys.trySend("$it\r".toByteArray()) }
@@ -120,7 +138,7 @@ class TerminalSession internal constructor(
             _state.value = SessionState.Online
             // Un único escritor conserva el orden de las pulsaciones.
             val writer = launch { for (data in keys) channel.write(data) }
-            val resizer = launch { size.collect { channel.resize(it) } }
+            val resizer = launch { forwardResizes(channel, openedWith) }
             channel.pump(backend::feed).also {
                 writer.cancel()
                 resizer.cancel()
@@ -131,4 +149,6 @@ class TerminalSession internal constructor(
             channel.close()
         }
     }
+
+    private companion object { const val RESIZE_SETTLE_MS = 100L }
 }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -78,6 +79,27 @@ class TerminalSessionTest {
 
         backend.resize(TermSize(90, 30))
         assertEquals(TermSize(90, 30), withTimeout(TIMEOUT) { channel.resizes.receive() })
+    }
+
+    @Test
+    fun groupsABurstOfResizesIntoTheLastOne() = test {
+        open()
+        val channel = transport.connect()
+        session.awaitState<SessionState.Online>()
+
+        (30 downTo 10).forEach { backend.resize(TermSize(100, it)) }
+        assertEquals(TermSize(100, 10), withTimeout(TIMEOUT) { channel.resizes.receive() })
+        delay(300)
+        assertTrue(channel.resizes.tryReceive().isFailure)
+    }
+
+    @Test
+    fun doesNotRepeatTheSizeTheShellWasOpenedWith() = test {
+        open()
+        val channel = transport.connect()
+        session.awaitState<SessionState.Online>()
+        delay(300)
+        assertTrue(channel.resizes.tryReceive().isFailure)
     }
 
     @Test
@@ -205,7 +227,7 @@ class TerminalSessionTest {
         }
 
         override suspend fun write(data: ByteArray) { writes.send(data.toString(Charsets.UTF_8)) }
-        override suspend fun resize(size: TermSize) { if (size != openedWith) resizes.send(size) }
+        override suspend fun resize(size: TermSize) { resizes.send(size) }
         override suspend fun close() { closed = true }
     }
 
