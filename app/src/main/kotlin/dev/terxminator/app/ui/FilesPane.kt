@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,6 +38,8 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
     // Saveable: la tablet puede girar mientras está abierto el selector del sistema.
     var chosenPath by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<RemoteEntry?>(null) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var renamingPath by rememberSaveable { mutableStateOf<String?>(null) }
     val transfers by model.transfers.collectAsStateWithLifecycle()
     val idle = state.busy == null
 
@@ -54,9 +57,10 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
 
     Column(modifier) {
         Text(state.path, Modifier.padding(12.dp), style = MaterialTheme.typography.titleSmall)
-        Row {
+        FlowRow { // las ventanas del mosaico pueden ser estrechas
             TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { uploadFiles.launch(arrayOf("*/*")) }) { Text("Subir") }
             TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { uploadTree.launch(null) }) { Text("Subir carpeta") }
+            TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { creating = true }) { Text("Nueva carpeta") }
             if (state.path.isEmpty()) {
                 TextButton(enabled = idle, onClick = { model.loadFiles(session) }) { Text("Reintentar") }
             }
@@ -81,11 +85,12 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
                         if (isDirectory) "${entry.name}/" else entry.name,
                         Modifier.fillMaxWidth().clickable(enabled = idle && isDirectory) { model.browse(session, entry.path) },
                     )
-                    Row {
+                    FlowRow {
                         if (!isDirectory) {
                             Text("${entry.size} B", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(enabled = idle, onClick = { chosenPath = entry.path; downloadTo.launch(null) }) { Text("Descargar") }
+                        TextButton(enabled = idle, onClick = { renamingPath = entry.path }) { Text("Renombrar") }
                         TextButton(enabled = idle, onClick = { deleting = entry }) { Text("Borrar") }
                     }
                 }
@@ -93,6 +98,24 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
         }
     }
 
+    if (creating) {
+        NameDialog(
+            title = "Nueva carpeta",
+            action = "Crear",
+            onDismiss = { creating = false },
+            onConfirm = { model.createDirectory(session, state.path, it); creating = false },
+        )
+    }
+    state.entries.firstOrNull { it.path == renamingPath }?.let { entry ->
+        NameDialog(
+            title = "Renombrar ${entry.name}",
+            action = "Renombrar",
+            initial = entry.name,
+            keepExtension = entry.type != EntryType.DIRECTORY,
+            onDismiss = { renamingPath = null },
+            onConfirm = { model.rename(session, entry, it); renamingPath = null },
+        )
+    }
     deleting?.let { entry ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -134,6 +157,7 @@ private fun Transfer.Status.describe(): String = when (this) {
     Transfer.Status.Queued -> "En cola"
     is Transfer.Status.Running ->
         if (file.isEmpty()) "Preparando…" else file + (percent?.let { " · $it %" } ?: "")
+    is Transfer.Status.Conflict -> "Esperando tu decisión: ya existen ${paths.size}"
     is Transfer.Status.Done -> summary
     is Transfer.Status.Failed -> "Error: $message"
     Transfer.Status.Cancelled -> "Cancelada"

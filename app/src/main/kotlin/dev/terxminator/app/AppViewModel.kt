@@ -15,6 +15,7 @@ import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.session.ssh.files
 import dev.terxminator.ssh.LocalSource
+import dev.terxminator.ssh.OnConflict
 import dev.terxminator.ssh.RemoteEntry
 import dev.terxminator.ssh.SftpSession
 import dev.terxminator.ssh.SshProfile
@@ -184,6 +185,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun delete(session: TerminalSession, entry: RemoteEntry) =
         files(session, "Borrando ${entry.name}…") { it.delete(entry); null }
 
+    fun createDirectory(session: TerminalSession, dir: String, name: String) =
+        files(session, "Creando $name…") { it.createDirectory(dir, name); null }
+
+    fun rename(session: TerminalSession, entry: RemoteEntry, name: String) =
+        files(session, "Renombrando ${entry.name}…") { it.rename(entry, name); null }
+
     fun download(session: TerminalSession, entry: RemoteEntry, destination: Uri) =
         app.transfers.download(session, entry) {
             SafDirectory(DocumentFile.fromTreeUri(app, destination) ?: throw IOException("Destino no válido"), resolver)
@@ -198,6 +205,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelTransfer(id: Long) = app.transfers.cancel(id)
+
+    fun resolveConflict(id: Long, onConflict: OnConflict) = app.transfers.resolve(id, onConflict)
 
     fun dismissTransfer(id: Long) = app.transfers.dismiss(id)
 

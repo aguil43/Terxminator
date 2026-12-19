@@ -83,11 +83,16 @@ class SessionService : Service() {
         val active = transfers.transfers.value.filterNot { it.finished }
         val running = active.firstNotNullOfOrNull { it.status as? Transfer.Status.Running }
         if (active.isNotEmpty()) {
-            val pending = if (active.size > 1) " (+${active.size - 1} en cola)" else ""
+            val idle = if (active.any { it.status is Transfer.Status.Conflict }) {
+                "Una subida espera tu decisión: hay archivos que ya existen"
+            } else {
+                "Transferencia en cola"
+            }
+            val pending = if (active.size > 1) " (+${active.size - 1} más)" else ""
             builder.setContentText(
-                (running?.let { "Transfiriendo ${it.file}${it.percent?.let { p -> " $p %" } ?: ""}" } ?: "Transferencia en cola") + pending,
+                (running?.let { "Transfiriendo ${it.file}${it.percent?.let { p -> " $p %" } ?: ""}" } ?: idle) + pending,
             )
-            builder.setProgress(100, running?.percent ?: 0, running?.percent == null)
+            if (running != null) builder.setProgress(100, running.percent ?: 0, running.percent == null)
         }
         return builder.build()
     }

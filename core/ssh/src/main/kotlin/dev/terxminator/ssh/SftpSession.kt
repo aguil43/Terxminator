@@ -6,7 +6,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import net.schmizz.sshj.sftp.FileMode
 import net.schmizz.sshj.sftp.OpenMode
+import net.schmizz.sshj.sftp.Response
 import net.schmizz.sshj.sftp.SFTPClient
+import net.schmizz.sshj.sftp.SFTPException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -46,6 +48,9 @@ data class TransferProgress(val path: String, val fileBytes: Long, val fileSize:
 
 data class TransferReport(val files: Int, val bytes: Long, val skipped: List<String>)
 
+/** Qué hacer al subir un archivo que ya existe en el servidor. */
+enum class OnConflict { FAIL, SKIP, OVERWRITE }
+
 class SftpSession internal constructor(
     private val client: SFTPClient,
     private val io: CoroutineDispatcher,
@@ -58,9 +63,20 @@ class SftpSession internal constructor(
         listBlocking(path).sortedWith(compareBy({ it.type != EntryType.DIRECTORY }, { it.name.lowercase() }))
     }
 
-    suspend fun createDirectory(path: String) = sshCall(io) { client.mkdir(path) }
+    /** Falla con [SshFailure.AlreadyExists] si el nombre está ocupado. */
+    suspend fun createDirectory(dir: String, name: String): Unit = sshCall(io) {
+        client.mkdir(freePath(dir, name))
+    }
 
-    suspend fun rename(from: String, to: String) = sshCall(io) { client.rename(from, to) }
+    /** Cambia el nombre dentro de la misma carpeta. Nunca reemplaza: [SshFailure.AlreadyExists]. */
+    suspend fun rename(entry: RemoteEntry, name: String): Unit = sshCall(io) {
+        client.rename(entry.path, freePath(entry.path.substringBeforeLast('/'), name))
+    }
+
+    /** Rutas que una subida de [source] a [remoteDir] encontraría ocupadas. No modifica nada. */
+    suspend fun conflicts(source: LocalSource, remoteDir: String): List<String> = withContext(io) {
+        buildList { findConflicts(source, remoteDir, this) }
+    }
 
     /** Borra recursivamente. Los enlaces se eliminan sin seguirlos. */
     suspend fun delete(entry: RemoteEntry): Unit = withContext(io) {
@@ -84,16 +100,16 @@ class SftpSession internal constructor(
 
     /**
      * Sube un archivo o un árbol dentro de [remoteDir], fusionando los directorios existentes.
-     * Con [overwrite] = false falla si un archivo ya existe. Al sobrescribir se escribe sobre el
-     * original, así que una transferencia interrumpida lo deja incompleto.
+     * Al sobrescribir se escribe sobre el original, así que una transferencia interrumpida lo deja
+     * incompleto. Un archivo nunca reemplaza a una carpeta ni al revés: se omite y consta en el informe.
      */
     suspend fun upload(
         source: LocalSource,
         remoteDir: String,
-        overwrite: Boolean = false,
+        onConflict: OnConflict = OnConflict.FAIL,
         onProgress: (TransferProgress) -> Unit = {},
     ): TransferReport = withContext(io) {
-        Tally(onProgress).also { uploadInto(source, remoteDir, overwrite, it) }.report()
+        Tally(onProgress).also { uploadInto(source, remoteDir, onConflict, it) }.report()
     }
 
     private suspend fun downloadInto(entry: RemoteEntry, into: LocalDirectory, tally: Tally) {
@@ -131,16 +147,21 @@ class SftpSession internal constructor(
         }
     }
 
-    private suspend fun uploadInto(source: LocalSource, remoteDir: String, overwrite: Boolean, tally: Tally) {
+    private suspend fun uploadInto(source: LocalSource, remoteDir: String, onConflict: OnConflict, tally: Tally) {
         currentCoroutineContext().ensureActive()
         val path = join(remoteDir, requireSafeName(source.name))
         val existing = sshCall(io) { client.statExistence(path) }
-        if (source.isDirectory) {
-            if (existing == null) sshCall(io) { client.mkdir(path) }
-            source.children().forEach { uploadInto(it, path, overwrite, tally) }
+        val sameKind = existing == null || (existing.type == FileMode.Type.DIRECTORY) == source.isDirectory
+        if (!sameKind || (existing != null && !source.isDirectory && onConflict != OnConflict.OVERWRITE)) {
+            if (onConflict == OnConflict.FAIL) throw SshFailure.AlreadyExists(path)
+            tally.skipped += path
             return
         }
-        if (existing != null && !overwrite) throw IOException("Ya existe: $path")
+        if (source.isDirectory) {
+            if (existing == null) sshCall(io) { client.mkdir(path) }
+            source.children().forEach { uploadInto(it, path, onConflict, tally) }
+            return
+        }
 
         val modes = EnumSet.of(OpenMode.WRITE, OpenMode.CREAT)
         modes += if (existing == null) OpenMode.EXCL else OpenMode.TRUNC
@@ -157,6 +178,29 @@ class SftpSession internal constructor(
                 throw t
             }
         }
+    }
+
+    private suspend fun findConflicts(source: LocalSource, remoteDir: String, found: MutableList<String>) {
+        currentCoroutineContext().ensureActive()
+        val path = join(remoteDir, requireSafeName(source.name))
+        val existing = sshCall(io) { client.statExistence(path) } ?: return
+        if (source.isDirectory && existing.type == FileMode.Type.DIRECTORY) {
+            source.children().forEach { findConflicts(it, path, found) }
+        } else {
+            found += path
+        }
+    }
+
+    /** Ruta de [name] en [dir], comprobando que no la ocupa nada, ni siquiera un enlace roto. */
+    private fun freePath(dir: String, name: String): String {
+        val path = join(dir, requireSafeName(name))
+        try {
+            client.lstat(path)
+        } catch (e: SFTPException) {
+            if (e.statusCode == Response.StatusCode.NO_SUCH_FILE) return path
+            throw e
+        }
+        throw SshFailure.AlreadyExists(path)
     }
 
     private suspend fun copy(input: InputStream, output: OutputStream, path: String, size: Long, tally: Tally) {

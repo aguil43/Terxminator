@@ -19,6 +19,8 @@ sealed class SshFailure(message: String, cause: Throwable? = null) : IOException
     class Network(cause: Throwable) : SshFailure(cause.message ?: cause.javaClass.simpleName, cause)
     /** El servidor rechazó una operación SFTP: permisos, ruta inexistente, etc. */
     class Sftp(cause: Throwable) : SshFailure(cause.message ?: "Error SFTP", cause)
+    /** El destino ya está ocupado y no se ha tocado. */
+    class AlreadyExists(val path: String) : SshFailure("Ya existe: $path")
     class Unexpected(cause: Throwable) : SshFailure(cause.message ?: cause.javaClass.simpleName, cause)
 
     val retryable: Boolean get() = this is Network

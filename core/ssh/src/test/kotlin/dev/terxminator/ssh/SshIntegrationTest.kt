@@ -99,7 +99,7 @@ class SshIntegrationTest {
 
         assertEquals(2, sftp.upload(FileSource(tree), sftp.home()).files)
         assertArrayEquals(content, File(remoteRoot, "proyecto/sub/datos.bin").readBytes())
-        assertThrows(IOException::class.java) {
+        assertThrows(SshFailure.AlreadyExists::class.java) {
             runBlocking { sftp.upload(FileSource(File(tree, "vacio.txt")), "/proyecto") }
         }
 
@@ -110,6 +110,62 @@ class SshIntegrationTest {
 
         sftp.delete(remoteTree)
         assertFalse(File(remoteRoot, "proyecto").exists())
+        connection.close()
+    }
+
+    @Test fun `crear y renombrar no pisan lo que ya existe`() = runBlocking {
+        trustServer()
+        val connection = connect()
+        val sftp = connection.sftp()
+        sftp.createDirectory("/", "notas")
+        sftp.createDirectory("/notas", "sub")
+        File(remoteRoot, "notas/a.txt").writeText("a")
+        File(remoteRoot, "notas/b.txt").writeText("b")
+        java.nio.file.Files.createSymbolicLink(File(remoteRoot, "notas/roto").toPath(), File("nada").toPath())
+
+        suspend fun entry(name: String) = sftp.list("/notas").single { it.name == name }
+        val a = entry("a.txt")
+        fun occupied(path: String, block: suspend () -> Unit) = assertEquals(
+            "Ya existe: $path",
+            assertThrows(SshFailure.AlreadyExists::class.java) { runBlocking { block() } }.message,
+        )
+        occupied("/notas") { sftp.createDirectory("/", "notas") }
+        occupied("/notas/b.txt") { sftp.createDirectory("/notas", "b.txt") }
+        occupied("/notas/roto") { sftp.createDirectory("/notas", "roto") }
+        occupied("/notas/b.txt") { sftp.rename(a, "b.txt") }
+        assertThrows(IOException::class.java) { runBlocking { sftp.rename(a, "../fuera.txt") } }
+        assertEquals("b", File(remoteRoot, "notas/b.txt").readText())
+
+        sftp.rename(a, "ñandú c.txt")
+        assertEquals("a", File(remoteRoot, "notas/ñandú c.txt").readText())
+        assertFalse(File(remoteRoot, "notas/a.txt").exists())
+        sftp.rename(entry("sub"), "sub2")
+        assertTrue(File(remoteRoot, "notas/sub2").isDirectory)
+        connection.close()
+    }
+
+    @Test fun `una subida con conflictos omite o sobrescribe segun se pida`() = runBlocking {
+        trustServer()
+        val connection = connect()
+        val sftp = connection.sftp()
+        val tree = tmp.newFolder("t")
+        File(tree, "a.txt").writeText("nuevo")
+        File(tree, "b.txt").writeText("b")
+        File(tree, "c").writeText("archivo")
+        assertEquals(emptyList<String>(), sftp.conflicts(FileSource(tree), "/"))
+        File(remoteRoot, "t/c").mkdirs()
+        File(remoteRoot, "t/a.txt").writeText("original largo")
+        assertEquals(setOf("/t/a.txt", "/t/c"), sftp.conflicts(FileSource(tree), "/").toSet())
+
+        val skipped = sftp.upload(FileSource(tree), "/", OnConflict.SKIP)
+        assertEquals(1, skipped.files)
+        assertEquals(setOf("/t/a.txt", "/t/c"), skipped.skipped.toSet())
+        assertEquals("original largo", File(remoteRoot, "t/a.txt").readText())
+
+        val replaced = sftp.upload(FileSource(tree), "/", OnConflict.OVERWRITE)
+        assertEquals(2, replaced.files)
+        assertEquals("un archivo no reemplaza a una carpeta", listOf("/t/c"), replaced.skipped)
+        assertEquals("nuevo", File(remoteRoot, "t/a.txt").readText())
         connection.close()
     }
 

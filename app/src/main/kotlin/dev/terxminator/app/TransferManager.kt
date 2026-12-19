@@ -5,10 +5,12 @@ import dev.terxminator.session.ssh.files
 import dev.terxminator.ssh.EntryType
 import dev.terxminator.ssh.LocalDirectory
 import dev.terxminator.ssh.LocalSource
+import dev.terxminator.ssh.OnConflict
 import dev.terxminator.ssh.RemoteEntry
 import dev.terxminator.ssh.SftpSession
 import dev.terxminator.ssh.TransferProgress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -42,6 +44,8 @@ data class Transfer(
     sealed interface Status {
         data object Queued : Status
         data class Running(val file: String, val percent: Int?) : Status
+        /** Parada antes de subir nada, hasta que el usuario decida con [TransferManager.resolve]. */
+        data class Conflict(val paths: List<String>) : Status
         data class Done(val summary: String) : Status
         data class Failed(val message: String) : Status
         data object Cancelled : Status
@@ -57,6 +61,7 @@ data class Transfer(
 class TransferManager(private val scope: CoroutineScope) {
     private val nextId = AtomicLong(1)
     private val jobs = ConcurrentHashMap<Long, Job>()
+    private val decisions = ConcurrentHashMap<Long, CompletableDeferred<OnConflict>>()
     private val sessionLocks = ConcurrentHashMap<Long, Mutex>()
 
     private val _transfers = MutableStateFlow<List<Transfer>>(emptyList())
@@ -69,21 +74,46 @@ class TransferManager(private val scope: CoroutineScope) {
 
     fun download(session: TerminalSession, entry: RemoteEntry, into: () -> LocalDirectory) {
         val name = if (entry.isDirectory) "${entry.name}/" else entry.name
-        enqueue(session, "Descarga de $name", entry.path.substringBeforeLast('/', "/").ifEmpty { "/" }) { sftp, progress ->
-            val report = sftp.download(entry, withContext(Dispatchers.IO) { into() }, progress)
-            val skipped = if (report.skipped.isEmpty()) "" else ". Omitidos: ${report.skipped.joinToString()}"
-            "Descargados ${report.files} archivos$skipped"
+        enqueue(session, "Descarga de $name", entry.path.substringBeforeLast('/', "/").ifEmpty { "/" }) {
+            exclusive { sftp, progress ->
+                val report = sftp.download(entry, withContext(Dispatchers.IO) { into() }, progress)
+                val skipped = if (report.skipped.isEmpty()) "" else ". Omitidos: ${report.skipped.joinToString()}"
+                "Descargados ${report.files} archivos$skipped"
+            }
         }
     }
 
-    /** [sources] se resuelve fuera del hilo principal: el proveedor de documentos puede tardar. */
+    /**
+     * [sources] se resuelve fuera del hilo principal: el proveedor de documentos puede tardar.
+     * Si algo ya existe, pregunta antes de subir nada; mientras espera deja pasar a las siguientes.
+     */
     fun upload(session: TerminalSession, label: String, remoteDir: String, sources: () -> List<LocalSource>) {
-        enqueue(session, "Subida de $label", remoteDir) { sftp, progress ->
-            val list = withContext(Dispatchers.IO) { sources() }
-            if (list.isEmpty()) throw IOException("No hay nada que subir")
-            val files = list.sumOf { sftp.upload(it, remoteDir, onProgress = progress).files }
-            "Subidos $files archivos"
+        enqueue(session, "Subida de $label", remoteDir) {
+            var list = emptyList<LocalSource>()
+            suspend fun send(sftp: SftpSession, onConflict: OnConflict, progress: (TransferProgress) -> Unit): String {
+                val reports = list.map { sftp.upload(it, remoteDir, onConflict, progress) }
+                val skipped = reports.sumOf { it.skipped.size }
+                return "Subidos ${reports.sumOf { it.files }} archivos" +
+                    if (skipped == 0) "" else ". Omitidos $skipped que ya existían"
+            }
+
+            var conflicts = emptyList<String>()
+            val summary = exclusive { sftp, progress ->
+                list = withContext(Dispatchers.IO) { sources() }
+                if (list.isEmpty()) throw IOException("No hay nada que subir")
+                conflicts = list.flatMap { sftp.conflicts(it, remoteDir) }
+                if (conflicts.isEmpty()) send(sftp, OnConflict.FAIL, progress) else null
+            }
+            summary ?: run {
+                val decision = askAbout(conflicts)
+                exclusive { sftp, progress -> send(sftp, decision, progress) }
+            }
         }
+    }
+
+    /** Respuesta a [Transfer.Status.Conflict]. Para no subir nada, [cancel]. */
+    fun resolve(id: Long, onConflict: OnConflict) {
+        decisions[id]?.complete(onConflict)
     }
 
     fun cancel(id: Long) {
@@ -104,7 +134,7 @@ class TransferManager(private val scope: CoroutineScope) {
         session: TerminalSession,
         label: String,
         remoteDir: String,
-        action: suspend (SftpSession, (TransferProgress) -> Unit) -> String,
+        action: suspend Turn.() -> String,
     ) {
         val id = nextId.getAndIncrement()
         _transfers.update { it + Transfer(id, session.id, label, remoteDir, Transfer.Status.Queued) }
@@ -112,11 +142,7 @@ class TransferManager(private val scope: CoroutineScope) {
         // ATOMIC: si se cancela antes de empezar, aun así debe llegar a marcarse como cancelada.
         val job = scope.launch(start = CoroutineStart.ATOMIC) {
             val outcome = try {
-                lock.withLock {
-                    setStatus(id, Transfer.Status.Running("", null))
-                    val files = session.files ?: throw IOException("Esta sesión no ofrece archivos")
-                    Transfer.Status.Done(action(files.sftp()) { setProgress(id, it) })
-                }
+                Transfer.Status.Done(Turn(id, session, lock).action())
             } catch (e: CancellationException) {
                 Transfer.Status.Cancelled
             } catch (e: Exception) { // los proveedores SAF también lanzan SecurityException y similares
@@ -130,6 +156,28 @@ class TransferManager(private val scope: CoroutineScope) {
         }
         jobs[id] = job
         job.invokeOnCompletion { jobs.remove(id) } // al momento, si ya ha terminado
+    }
+
+    /** Lo que una transferencia en curso puede hacer con la sesión. */
+    private inner class Turn(val id: Long, val session: TerminalSession, val lock: Mutex) {
+        /** Espera su turno y ocupa la sesión mientras dura [block]. */
+        suspend fun <T> exclusive(block: suspend (SftpSession, (TransferProgress) -> Unit) -> T): T = lock.withLock {
+            setStatus(id, Transfer.Status.Running("", null))
+            val files = session.files ?: throw IOException("Esta sesión no ofrece archivos")
+            block(files.sftp()) { setProgress(id, it) }
+        }
+
+        /** Fuera de turno: el usuario puede tardar en contestar. */
+        suspend fun askAbout(paths: List<String>): OnConflict {
+            val decision = CompletableDeferred<OnConflict>()
+            decisions[id] = decision
+            try {
+                setStatus(id, Transfer.Status.Conflict(paths))
+                return decision.await().also { setStatus(id, Transfer.Status.Queued) }
+            } finally {
+                decisions.remove(id)
+            }
+        }
     }
 
     @Volatile private var lastProgressAt = 0L

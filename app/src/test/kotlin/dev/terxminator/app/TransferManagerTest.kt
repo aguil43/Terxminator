@@ -12,6 +12,7 @@ import dev.terxminator.ssh.HostKeyStore
 import dev.terxminator.ssh.LocalDirectory
 import dev.terxminator.ssh.LocalFile
 import dev.terxminator.ssh.LocalSource
+import dev.terxminator.ssh.OnConflict
 import dev.terxminator.ssh.ProfileAuth
 import dev.terxminator.ssh.SshConnector
 import dev.terxminator.ssh.SshCredentials
@@ -94,11 +95,39 @@ class TransferManagerTest {
         assertEquals("hola", File(target, "a.txt").readText())
     }
 
-    @Test fun `una subida no pisa un archivo existente`() = test {
+    /** Sube a.txt, que ya existe, y b.txt; vuelve cuando la subida se detiene a preguntar. */
+    private suspend fun conflicting(session: TerminalSession): Long {
         File(remote, "a.txt").writeText("original")
-        transfers.upload(connect(), "a.txt", "/") { listOf(Source("a.txt", "nuevo")) }
-        assertEquals(Transfer.Status.Failed("Ya existe: /a.txt"), only().status)
+        transfers.upload(session, "2 archivos", "/") { listOf(Source("b.txt", "dos"), Source("a.txt", "nuevo")) }
+        val waiting = transfers.transfers.first { it.single().status is Transfer.Status.Conflict }.single()
+        assertEquals(Transfer.Status.Conflict(listOf("/a.txt")), waiting.status)
+        assertFalse("no se sube nada antes de decidir", File(remote, "b.txt").exists())
+        return waiting.id
+    }
+
+    @Test fun `un conflicto se puede omitir`() = test {
+        transfers.resolve(conflicting(connect()), OnConflict.SKIP)
+        assertEquals(Transfer.Status.Done("Subidos 1 archivos. Omitidos 1 que ya existían"), only().status)
         assertEquals("original", File(remote, "a.txt").readText())
+        assertEquals("dos", File(remote, "b.txt").readText())
+    }
+
+    @Test fun `un conflicto se puede sobrescribir`() = test {
+        transfers.resolve(conflicting(connect()), OnConflict.OVERWRITE)
+        assertEquals(Transfer.Status.Done("Subidos 2 archivos"), only().status)
+        assertEquals("nuevo", File(remote, "a.txt").readText())
+    }
+
+    @Test fun `un conflicto sin contestar deja pasar a otras y se puede cancelar`() = test {
+        val session = connect()
+        val waiting = conflicting(session)
+        transfers.upload(session, "c.txt", "/") { listOf(Source("c.txt", "tres")) }
+        val other = transfers.transfers.value.last().id
+        assertEquals(Transfer.Status.Done("Subidos 1 archivos"), finished(other).status)
+        transfers.cancel(waiting)
+        assertEquals(Transfer.Status.Cancelled, finished(waiting).status)
+        assertEquals("original", File(remote, "a.txt").readText())
+        assertFalse(File(remote, "b.txt").exists())
     }
 
     @Test fun `van de una en una y cancelar la primera deja paso a la siguiente`() = test {
