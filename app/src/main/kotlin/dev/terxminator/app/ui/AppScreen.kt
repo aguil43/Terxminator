@@ -91,6 +91,7 @@ fun AppScreen(model: AppViewModel = viewModel()) {
     sessions.forEach { session -> key(session.id) { SessionDialogs(session, model) } }
     if (sessions.isNotEmpty()) HuaweiNotice()
     model.profileForm?.let { form -> ProfileEditor(form, model, onClose = model::closeProfileForm) }
+    model.keysForm?.let { form -> KeysDialog(form, model, onClose = model::closeKeys) }
     UploadConflictDialog(model)
     if (showLog) DiagnosticsDialog(onClose = { showLog = false })
     message?.let {

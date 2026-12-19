@@ -1,12 +1,14 @@
 package dev.terxminator.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import dev.terxminator.ssh.HostKey
 import dev.terxminator.ssh.HostKeyStore
 import dev.terxminator.ssh.ProfileAuth
 import dev.terxminator.ssh.SshCredentials
 import dev.terxminator.ssh.SshProfile
+import dev.terxminator.ssh.changeKeyPassphrase
 import dev.terxminator.ssh.checkPrivateKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -16,7 +18,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 
-data class StoredKey(val id: Long, val label: String)
+data class StoredKey(val id: Long, val label: String, val hasPassphrase: Boolean)
 
 /** Punto de entrada del módulo: oculta Room y el cifrado al resto de la app. */
 class DataStore(context: Context) {
@@ -89,7 +91,7 @@ class ProfileRepository internal constructor(
 }
 
 class KeyRepository internal constructor(private val dao: KeyDao, private val cipher: SecretCipher) {
-    val keys: Flow<List<StoredKey>> = dao.observe().map { rows -> rows.map { StoredKey(it.id, it.label) } }
+    val keys: Flow<List<StoredKey>> = dao.observe().map { rows -> rows.map { StoredKey(it.id, it.label, it.hasPassphrase) } }
 
     /** Comprueba la llave antes de guardarla, para avisar aquí y no al conectar. */
     suspend fun import(label: String, pem: ByteArray, passphrase: CharArray?): Long =
@@ -105,8 +107,28 @@ class KeyRepository internal constructor(private val dao: KeyDao, private val ci
             )
         }
 
-    /** Falla si algún perfil todavía usa la llave. */
-    suspend fun delete(id: Long) = dao.delete(id)
+    /** Vuelve a cifrar la llave con [new], o la deja sin passphrase si es null. La actual ya está guardada. */
+    suspend fun changePassphrase(id: Long, new: CharArray?) = withContext(Dispatchers.IO) {
+        val key = dao.get(id) ?: throw IOException("La llave ya no existe")
+        val current = key.encryptedPassphrase?.let(cipher::decryptChars)
+        try {
+            val pem = changeKeyPassphrase(cipher.decrypt(key.encryptedPem).decodeToString(), current, new)
+            val updated =
+                dao.replaceSecrets(id, cipher.encrypt(pem.encodeToByteArray()), new?.let(cipher::encryptChars))
+            if (updated == 0) throw IOException("La llave ya no existe")
+        } finally {
+            current?.fill('\u0000')
+        }
+    }
+
+    /** Falla, diciendo cuáles, si algún perfil todavía usa la llave. */
+    suspend fun delete(id: Long) {
+        try {
+            dao.delete(id)
+        } catch (e: SQLiteConstraintException) {
+            throw IOException("La llave está en uso: ${dao.profilesUsing(id).joinToString()}", e)
+        }
+    }
 }
 
 internal class RoomHostKeyStore(private val dao: KnownHostDao) : HostKeyStore {

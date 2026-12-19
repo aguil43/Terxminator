@@ -10,7 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.terxminator.app.ui.KeysForm
 import dev.terxminator.app.ui.ProfileForm
+import dev.terxminator.data.StoredKey
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.session.ssh.files
@@ -123,6 +125,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** [passphrase] = null: quitarla. */
+    fun changePassphrase(key: StoredKey, passphrase: CharArray?) = launchReporting {
+        try {
+            app.data.keys.changePassphrase(key.id, passphrase)
+            _message.value = if (passphrase == null) "${key.label}: passphrase quitada" else "${key.label}: passphrase cambiada"
+        } finally {
+            passphrase?.fill('\u0000')
+        }
+    }
+
+    fun deleteKey(key: StoredKey) = launchReporting { app.data.keys.delete(key.id) }
+
     fun run(action: suspend () -> Unit) = launchReporting { action() }
 
     // --- Formulario de perfil -------------------------------------------------------------
@@ -141,8 +155,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         profileForm = null
     }
 
+    /** Pantalla de llaves, si está abierta. */
+    var keysForm by mutableStateOf<KeysForm?>(null)
+        private set
+
+    fun showKeys() { keysForm = KeysForm() }
+
+    fun closeKeys() {
+        keysForm?.stopChanging()
+        keysForm = null
+    }
+
     override fun onCleared() {
         profileForm?.clearSecrets()
+        keysForm?.stopChanging()
     }
 
     // --- SFTP -------------------------------------------------------------------------------

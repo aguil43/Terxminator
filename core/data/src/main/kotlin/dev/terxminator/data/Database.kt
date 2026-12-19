@@ -54,7 +54,7 @@ internal class KnownHostEntity(
     val fingerprint: String,
 )
 
-internal class KeyLabel(val id: Long, val label: String)
+internal class KeyLabel(val id: Long, val label: String, val hasPassphrase: Boolean)
 
 @Dao
 internal interface ProfileDao {
@@ -73,7 +73,7 @@ internal interface ProfileDao {
 
 @Dao
 internal interface KeyDao {
-    @Query("SELECT id, label FROM ssh_keys ORDER BY label COLLATE NOCASE")
+    @Query("SELECT id, label, encryptedPassphrase IS NOT NULL AS hasPassphrase FROM ssh_keys ORDER BY label COLLATE NOCASE")
     fun observe(): Flow<List<KeyLabel>>
 
     @Query("SELECT * FROM ssh_keys WHERE id = :id")
@@ -81,6 +81,13 @@ internal interface KeyDao {
 
     @Insert
     suspend fun insert(key: KeyEntity): Long
+
+    /** Las dos columnas a la vez: por separado, un corte dejaría la llave ilegible. */
+    @Query("UPDATE ssh_keys SET encryptedPem = :pem, encryptedPassphrase = :passphrase WHERE id = :id")
+    suspend fun replaceSecrets(id: Long, pem: ByteArray, passphrase: ByteArray?): Int
+
+    @Query("SELECT label FROM profiles WHERE keyId = :id ORDER BY label COLLATE NOCASE")
+    suspend fun profilesUsing(id: Long): List<String>
 
     @Query("DELETE FROM ssh_keys WHERE id = :id")
     suspend fun delete(id: Long)

@@ -139,11 +139,11 @@ private fun Field(label: String, value: String, type: KeyboardType = KeyboardTyp
 }
 
 @Composable
-private fun SecretField(label: String, state: TextFieldState) =
+internal fun SecretField(label: String, state: TextFieldState) =
     OutlinedSecureTextField(state, label = { Text(label) })
 
 /** null si está vacío. Quien lo recibe lo borra de memoria. */
-private fun TextFieldState.secret(): CharArray? =
+internal fun TextFieldState.secret(): CharArray? =
     text.takeIf { it.isNotEmpty() }?.let { chars -> CharArray(chars.length) { chars[it] } }
 
 @Composable

@@ -15,6 +15,24 @@ fun checkPrivateKey(pem: String, passphrase: CharArray?) {
     SSHClient().use { it.loadPrivateKey(pem, passphrase) }
 }
 
+/**
+ * Devuelve la misma llave cifrada con la passphrase [new], o sin cifrar si es null, en formato OpenSSH.
+ * Comprueba el resultado antes de entregarlo: quien llama va a sustituir con él la única copia.
+ */
+fun changeKeyPassphrase(pem: String, current: CharArray?, new: CharArray?): String {
+    installCryptoProvider()
+    return SSHClient().use { client ->
+        val key = client.loadPrivateKey(pem, current)
+        val changed = writeOpenSshKey(key.private, key.public, new)
+        val reread = client.loadPrivateKey(changed, new)
+        // Por contenido: en Android las dos lecturas pueden dar clases de proveedores distintos.
+        if (!keyFields(reread.private, reread.public).contentEquals(keyFields(key.private, key.public))) {
+            throw IOException("No se pudo reescribir la llave; se conserva la anterior")
+        }
+        changed
+    }
+}
+
 internal fun SSHClient.loadPrivateKey(pem: String, passphrase: CharArray?): KeyProvider {
     fun invalid(cause: Throwable): Nothing = throw SshFailure.InvalidKey(explain(pem, passphrase, cause), cause)
     return try {

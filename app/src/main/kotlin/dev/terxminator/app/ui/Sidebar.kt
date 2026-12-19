@@ -36,7 +36,10 @@ fun Sidebar(
 
     LazyColumn(modifier) {
         item {
-            Header("Perfiles") { TextButton(onClick = { model.editProfile(null) }) { Text("Nuevo") } }
+            Header("Perfiles") {
+                TextButton(onClick = model::showKeys) { Text("Llaves") }
+                TextButton(onClick = { model.editProfile(null) }) { Text("Nuevo") }
+            }
         }
         items(profiles, key = { "p${it.id}" }) { profile ->
             ProfileRow(

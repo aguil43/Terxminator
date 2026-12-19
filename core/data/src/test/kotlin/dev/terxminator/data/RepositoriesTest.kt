@@ -1,12 +1,12 @@
 package dev.terxminator.data
 
-import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import dev.terxminator.ssh.HostKey
 import dev.terxminator.ssh.ProfileAuth
 import dev.terxminator.ssh.SshCredentials
 import dev.terxminator.ssh.SshFailure
 import dev.terxminator.ssh.SshProfile
+import dev.terxminator.ssh.checkPrivateKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -109,11 +109,37 @@ class RepositoriesTest {
     @Test fun `una llave en uso no se borra y una libre si`() = runBlocking {
         val keyId = keys.import("llave", keygen(""), null)
         val profile = saved(draft.copy(auth = ProfileAuth.Key(keyId)), null)
-        assertThrows(SQLiteConstraintException::class.java) { runBlocking { keys.delete(keyId) } }
-        assertEquals(listOf(StoredKey(keyId, "llave")), keys.keys.first())
+        val failure = assertThrows(IOException::class.java) { runBlocking { keys.delete(keyId) } }
+        assertEquals("La llave está en uso: casa", failure.message)
+        assertEquals(listOf(StoredKey(keyId, "llave", hasPassphrase = false)), keys.keys.first())
         profiles.delete(profile.id)
         keys.delete(keyId)
         assertTrue(keys.keys.first().isEmpty())
+    }
+
+    @Test fun `cambiar la passphrase vale para los perfiles que ya usan la llave`() = runBlocking {
+        val pem = keygen("una clave")
+        val keyId = keys.import("llave", pem, "una clave".toCharArray())
+        val profile = saved(draft.copy(auth = ProfileAuth.Key(keyId)), null)
+        suspend fun credentials() = profiles.credentialsFor(profile) as SshCredentials.PrivateKey
+
+        keys.changePassphrase(keyId, "nueva".toCharArray())
+        val changed = credentials()
+        assertEquals("nueva", changed.passphrase!!.concatToString())
+        checkPrivateKey(changed.pem, changed.passphrase)
+        assertThrows(SshFailure.InvalidKey::class.java) { checkPrivateKey(changed.pem, "una clave".toCharArray()) }
+        assertFalse("PRIVATE KEY" in db.keys().get(keyId)!!.encryptedPem.decodeToString())
+        assertTrue(keys.keys.first().single().hasPassphrase)
+
+        keys.changePassphrase(keyId, null)
+        assertNull(credentials().passphrase)
+        checkPrivateKey(credentials().pem, null)
+        assertFalse(keys.keys.first().single().hasPassphrase)
+    }
+
+    @Test fun `cambiar la passphrase de una llave borrada lo dice`() = runBlocking {
+        val failure = assertThrows(IOException::class.java) { runBlocking { keys.changePassphrase(7, null) } }
+        assertEquals("La llave ya no existe", failure.message)
     }
 
     @Test fun `sin credencial guardada se explica el motivo`() = runBlocking {
