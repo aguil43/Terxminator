@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -18,8 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.terxminator.app.AppViewModel
@@ -37,13 +38,13 @@ class ProfileForm(val initial: SshProfile?) {
     var username by mutableStateOf(initial?.username.orEmpty())
     var startup by mutableStateOf(initial?.startupCommand.orEmpty())
     var auth by mutableStateOf<ProfileAuth>(initial?.auth ?: ProfileAuth.Password)
-    var password by mutableStateOf("")
-    var passphrase by mutableStateOf("")
+    val password = TextFieldState()
+    val passphrase = TextFieldState()
 
     /** Las cadenas de Kotlin no se pueden borrar; al menos se sueltan cuanto antes. */
     fun clearSecrets() {
-        password = ""
-        passphrase = ""
+        password.clearText()
+        passphrase.clearText()
     }
 }
 
@@ -57,20 +58,20 @@ fun ProfileEditor(form: ProfileForm, model: AppViewModel, onClose: () -> Unit) {
     var username by form::username
     var startup by form::startup
     var auth by form::auth
-    var password by form::password
-    var passphrase by form::passphrase
+    val password = form.password
+    val passphrase = form.passphrase
 
     val importKey = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            model.importKey(uri, passphrase.takeIf { it.isNotEmpty() }?.toCharArray())
-            passphrase = ""
+            model.importKey(uri, passphrase.secret())
+            passphrase.clearText()
         }
     }
 
     val portNumber = port.toIntOrNull()?.takeIf { it in 1..65535 }
     val hadPassword = initial?.auth == ProfileAuth.Password
     val valid = host.isNotBlank() && username.isNotBlank() && portNumber != null &&
-        (auth is ProfileAuth.Key || password.isNotEmpty() || hadPassword)
+        (auth is ProfileAuth.Key || password.text.isNotEmpty() || hadPassword)
 
     AlertDialog(
         onDismissRequest = onClose,
@@ -85,15 +86,13 @@ fun ProfileEditor(form: ProfileForm, model: AppViewModel, onClose: () -> Unit) {
 
                 Choice("Contraseña", auth == ProfileAuth.Password) { auth = ProfileAuth.Password }
                 if (auth == ProfileAuth.Password) {
-                    Field(if (hadPassword) "Contraseña (vacía = sin cambios)" else "Contraseña", password, KeyboardType.Password) {
-                        password = it
-                    }
+                    SecretField(if (hadPassword) "Contraseña (vacía = sin cambios)" else "Contraseña", password)
                 }
                 keys.forEach { key ->
                     val option = ProfileAuth.Key(key.id)
                     Choice("Llave: ${key.label}", auth == option) { auth = option }
                 }
-                Field("Passphrase de la llave (escríbela antes de importar)", passphrase, KeyboardType.Password) { passphrase = it }
+                SecretField("Passphrase de la llave (escríbela antes de importar)", passphrase)
                 TextButton(onClick = { importKey.launch(arrayOf("*/*")) }) { Text("Importar llave privada") }
             }
         },
@@ -111,7 +110,7 @@ fun ProfileEditor(form: ProfileForm, model: AppViewModel, onClose: () -> Unit) {
                             auth = auth,
                             startupCommand = startup.trim().ifEmpty { null },
                         ),
-                        password.takeIf { it.isNotEmpty() }?.toCharArray(),
+                        password.secret(),
                     )
                     onClose()
                 },
@@ -135,11 +134,17 @@ private fun Field(label: String, value: String, type: KeyboardType = KeyboardTyp
         onValueChange = onChange,
         label = { Text(label) },
         singleLine = true,
-        visualTransformation =
-            if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false),
     )
 }
+
+@Composable
+private fun SecretField(label: String, state: TextFieldState) =
+    OutlinedSecureTextField(state, label = { Text(label) })
+
+/** null si está vacío. Quien lo recibe lo borra de memoria. */
+private fun TextFieldState.secret(): CharArray? =
+    text.takeIf { it.isNotEmpty() }?.let { chars -> CharArray(chars.length) { chars[it] } }
 
 @Composable
 private fun Choice(label: String, selected: Boolean, onSelect: () -> Unit) {

@@ -206,26 +206,18 @@ private fun Divider(
     onValue: (Float) -> Unit,
     onResizing: (Boolean) -> Unit,
 ) {
+    // El gesto dura más que una recomposición: debe ver siempre los valores actuales.
     val current by rememberUpdatedState(value)
+    val currentArea by rememberUpdatedState(area)
+    val isVertical by rememberUpdatedState(vertical)
+    val moved by rememberUpdatedState(onValue)
+    val resizing by rememberUpdatedState(onResizing)
     var start by remember { mutableFloatStateOf(0f) }
     var active by remember { mutableStateOf(false) }
     // Si desaparece durante el arrastre (se cierra una ventana), no llega ningún final de gesto.
     DisposableEffect(Unit) { onDispose { if (active) onResizing(false) } }
     val x = area.width * frame.x
     val y = area.height * frame.y
-    val drag = rememberDrag(
-        area,
-        onStart = {
-            start = current
-            active = true
-            onResizing(true)
-        },
-        onMove = { dx, dy -> onValue(start + if (vertical) dx else dy) },
-        onEnd = {
-            active = false
-            onResizing(false)
-        },
-    )
     Box(
         Modifier
             .offset(if (vertical) x - DIVIDER_TOUCH / 2 else x, if (vertical) y else y - DIVIDER_TOUCH / 2)
@@ -234,7 +226,19 @@ private fun Divider(
                 if (vertical) area.height * frame.height else DIVIDER_TOUCH,
             )
             .semantics { contentDescription = "Separación entre ventanas" }
-            .then(drag),
+            .dragFractions(
+                area = { currentArea },
+                onStart = {
+                    start = current
+                    active = true
+                    resizing(true)
+                },
+                onMove = { dx, dy -> moved(start + if (isVertical) dx else dy) },
+                onEnd = {
+                    active = false
+                    resizing(false)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
@@ -315,32 +319,25 @@ private fun ConnectionNotice(session: TerminalSession, modifier: Modifier) {
     }
 }
 
-/** Arrastre medido en fracciones del área desde su inicio. */
-@Composable
-private fun rememberDrag(
-    area: DpSize,
+/** Arrastre medido en fracciones de [area] desde su inicio. */
+private fun Modifier.dragFractions(
+    area: () -> DpSize,
     onStart: () -> Unit,
     onMove: (dx: Float, dy: Float) -> Unit,
     onEnd: () -> Unit,
-): Modifier {
-    val currentArea by rememberUpdatedState(area)
-    val started by rememberUpdatedState(onStart)
-    val moved by rememberUpdatedState(onMove)
-    val ended by rememberUpdatedState(onEnd)
-    return Modifier.pointerInput(Unit) {
-        var total = Offset.Zero
-        detectDragGestures(
-            onDragStart = {
-                total = Offset.Zero
-                started()
-            },
-            onDragEnd = { ended() },
-            onDragCancel = { ended() },
-        ) { pointer, delta ->
-            pointer.consume()
-            total += delta
-            moved(total.x.toDp() / currentArea.width, total.y.toDp() / currentArea.height)
-        }
+): Modifier = pointerInput(Unit) {
+    var total = Offset.Zero
+    detectDragGestures(
+        onDragStart = {
+            total = Offset.Zero
+            onStart()
+        },
+        onDragEnd = onEnd,
+        onDragCancel = onEnd,
+    ) { pointer, delta ->
+        pointer.consume()
+        total += delta
+        onMove(total.x.toDp() / area().width, total.y.toDp() / area().height)
     }
 }
 

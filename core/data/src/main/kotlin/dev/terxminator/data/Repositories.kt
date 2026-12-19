@@ -109,7 +109,7 @@ class KeyRepository internal constructor(private val dao: KeyDao, private val ci
     suspend fun delete(id: Long) = dao.delete(id)
 }
 
-private class RoomHostKeyStore(private val dao: KnownHostDao) : HostKeyStore {
+internal class RoomHostKeyStore(private val dao: KnownHostDao) : HostKeyStore {
     override suspend fun find(host: String, port: Int) =
         dao.find(host, port).map { HostKey(it.host, it.port, it.type, it.blob, it.fingerprint) }
 

@@ -10,6 +10,8 @@ import dev.terxminator.ssh.SftpSession
 import dev.terxminator.ssh.TransferProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -97,6 +99,7 @@ class TransferManager(private val scope: CoroutineScope) {
         sessionLocks.remove(sessionId)
     }
 
+    @OptIn(DelicateCoroutinesApi::class) // ATOMIC
     private fun enqueue(
         session: TerminalSession,
         label: String,
@@ -106,7 +109,8 @@ class TransferManager(private val scope: CoroutineScope) {
         val id = nextId.getAndIncrement()
         _transfers.update { it + Transfer(id, session.id, label, remoteDir, Transfer.Status.Queued) }
         val lock = sessionLocks.getOrPut(session.id) { Mutex() }
-        jobs[id] = scope.launch {
+        // ATOMIC: si se cancela antes de empezar, aun así debe llegar a marcarse como cancelada.
+        val job = scope.launch(start = CoroutineStart.ATOMIC) {
             val outcome = try {
                 lock.withLock {
                     setStatus(id, Transfer.Status.Running("", null))
@@ -120,11 +124,12 @@ class TransferManager(private val scope: CoroutineScope) {
             }
             withContext(NonCancellable) {
                 setStatus(id, outcome)
-                jobs.remove(id)
                 _transfers.value.firstOrNull { it.id == id }?.let { _finished.emit(it) }
                 Diagnostics.log("Transferencia $id ($label): $outcome")
             }
         }
+        jobs[id] = job
+        job.invokeOnCompletion { jobs.remove(id) } // al momento, si ya ha terminado
     }
 
     @Volatile private var lastProgressAt = 0L
