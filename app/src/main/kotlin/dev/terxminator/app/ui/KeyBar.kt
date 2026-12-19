@@ -47,7 +47,8 @@ class BarAction(val label: String, val run: () -> Unit)
  * ventana enfocada en su lugar. Usa pointerInput y no botones ni menús emergentes: podrían tomar el
  * foco, y el terminal perdería su conexión con el teclado.
  *
- * [emulator] es null si la ventana enfocada no es un terminal.
+ * [emulator] es null si la ventana enfocada no es un terminal. [onKeyboard] abre o cierra el teclado
+ * en pantalla; es null cuando ya se abre solo.
  */
 @Composable
 fun BottomBar(
@@ -56,6 +57,7 @@ fun BottomBar(
     modifiers: StickyModifiers,
     title: String,
     actions: List<BarAction>,
+    onKeyboard: (() -> Unit)?,
 ) {
     var showActions by remember { mutableStateOf(false) }
     val open = showActions && actions.isNotEmpty()
@@ -84,8 +86,11 @@ fun BottomBar(
             emulator != null -> TerminalKeys(emulator, modifiers)
             else -> Spacer(Modifier.weight(8f))
         }
+        if (!open && emulator != null && onKeyboard != null) {
+            ActionKey("⌨", "Teclado en pantalla", onTap = onKeyboard)
+        }
         if (actions.isNotEmpty()) {
-            ActionKey(if (open) "⌨" else "⋯", if (open) "Volver a las teclas" else "Acciones de la ventana") {
+            ActionKey(if (open) "Teclas" else "⋯", if (open) "Volver a las teclas" else "Acciones de la ventana") {
                 showActions = !open
             }
         }

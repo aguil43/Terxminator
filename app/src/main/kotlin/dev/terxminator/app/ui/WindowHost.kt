@@ -1,6 +1,8 @@
 package dev.terxminator.app.ui
 
 import android.content.res.Configuration
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -12,10 +14,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,10 +38,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,6 +60,9 @@ import dev.terxminator.app.AppViewModel
 import dev.terxminator.app.Diagnostics
 import dev.terxminator.app.FractionRect
 import dev.terxminator.app.InputTrace
+import dev.terxminator.app.KeyboardPolicy
+import dev.terxminator.app.describeKeyboards
+import dev.terxminator.app.isPhysicalKeyboard
 import dev.terxminator.app.imeEchoes
 import dev.terxminator.app.TermlibBackend
 import dev.terxminator.app.Tile
@@ -63,11 +73,15 @@ import dev.terxminator.app.Workspace
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.files
+import kotlinx.coroutines.delay
 import org.connectbot.terminal.Terminal
 
 /** Espacio entre ventanas, y lo que se puede tocar de cada separación. */
 private val GAP = 6.dp
 private val DIVIDER_TOUCH = 24.dp
+
+private const val IME_SETTLE_MS = 500L
+private const val FOCUS_ATTEMPTS = 10
 
 /** Las ventanas en mosaico, la franja de las que no se ven y la barra inferior. */
 @Composable
@@ -96,6 +110,8 @@ fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Mod
         }
     }
     var resizing by remember { mutableStateOf(false) }
+    var openedByHand by remember { mutableStateOf(false) }
+    val keyboard = rememberKeyboardPolicy(model.avoidScreenKeyboard, openedByHand, onClosed = { openedByHand = false })
 
     Column(modifier) {
         BoxWithConstraints(
@@ -131,6 +147,7 @@ fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Mod
                         // Con una sola ventana a la vista no hay nada que distinguir.
                         highlighted = id == focused?.id && tiles.size > 1,
                         hasKeyboard = id == keyboardOwner,
+                        showOnScreenKeyboard = keyboard.showOnScreen,
                         resizing = resizing,
                         modifiers = modifiers,
                         modifier = Modifier
@@ -151,8 +168,45 @@ fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Mod
             modifiers = modifiers,
             title = session?.let { focused.title(it) }.orEmpty(),
             actions = if (session == null) emptyList() else windowActions(focused, session, layout, model),
+            onKeyboard = if (keyboard.onDemand) ({ openedByHand = !openedByHand }) else null,
         )
     }
+}
+
+/** [onClosed]: el usuario cerró el teclado en pantalla, así que abrirlo a mano ya no cuenta. */
+@OptIn(ExperimentalLayoutApi::class) // isImeVisible
+@Composable
+private fun rememberKeyboardPolicy(avoid: Boolean, openedByHand: Boolean, onClosed: () -> Unit): KeyboardPolicy {
+    val configuration = LocalConfiguration.current
+    val physical = isPhysicalKeyboard(configuration.keyboard, configuration.hardKeyboardHidden)
+    val policy = KeyboardPolicy(avoid, physical, openedByHand)
+    LaunchedEffect(physical) { Diagnostics.log("Teclado físico: $physical (${describeKeyboards(configuration)})") }
+
+    val visible = WindowInsets.isImeVisible
+    val closed by rememberUpdatedState(onClosed)
+    var seen by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            seen = true
+        } else if (seen) {
+            delay(IME_SETTLE_MS) // al cambiar de ventana se cierra y se vuelve a abrir
+            seen = false
+            closed()
+        }
+    }
+
+    // Al abrir la pantalla, Android también puede mostrarlo por su cuenta si hay un editor enfocado.
+    val window = LocalActivity.current?.window
+    LaunchedEffect(window, policy.onDemand) {
+        val state = if (policy.onDemand) {
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+        } else {
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+        }
+        @Suppress("DEPRECATION") // ADJUST_RESIZE: el mismo valor que en el manifiesto
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or state)
+    }
+    return policy
 }
 
 private fun windowActions(window: WindowState, session: TerminalSession, layout: TilingLayout, model: AppViewModel) = buildList {
@@ -257,6 +311,7 @@ private fun Window(
     model: AppViewModel,
     highlighted: Boolean,
     hasKeyboard: Boolean,
+    showOnScreenKeyboard: Boolean,
     resizing: Boolean,
     modifiers: StickyModifiers,
     modifier: Modifier,
@@ -279,10 +334,23 @@ private fun Window(
     ) {
         when (window.content) {
             is WindowContent.Terminal -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                val focus = remember { FocusRequester() }
+                // termlib solo toma el foco al mostrar el teclado o al tocar: sin él, las teclas físicas
+                // no llegarían a una ventana recién abierta o elegida con un atajo.
+                LaunchedEffect(hasKeyboard) {
+                    if (!hasKeyboard || showOnScreenKeyboard) return@LaunchedEffect
+                    repeat(FOCUS_ATTEMPTS) {
+                        withFrameNanos { } // el editor necesita tamaño para aceptar el foco
+                        if (focus.requestFocus()) return@LaunchedEffect
+                    }
+                    Diagnostics.log("La ventana ${window.id} no pudo tomar el foco")
+                }
                 Terminal(
                     terminalEmulator = (session.backend as TermlibBackend).emulator,
                     modifier = Modifier.fillMaxSize().clipToBounds(),
                     keyboardEnabled = hasKeyboard,
+                    showSoftKeyboard = showOnScreenKeyboard,
+                    focusRequester = focus,
                     modifierManager = modifiers,
                     onInterceptKey = {
                         InputTrace.terminal(it.nativeKeyEvent)

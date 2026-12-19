@@ -46,6 +46,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val resolver = application.contentResolver
     private val prefs = application.getSharedPreferences("terminal", Context.MODE_PRIVATE)
 
+    /** Con un teclado físico conectado, no abrir solo el de pantalla. */
+    var avoidScreenKeyboard by mutableStateOf(prefs.getBoolean(AVOID_SCREEN_KEYBOARD, true))
+        private set
+
+    fun changeAvoidScreenKeyboard(value: Boolean) {
+        avoidScreenKeyboard = value
+        prefs.edit { putBoolean(AVOID_SCREEN_KEYBOARD, value) }
+    }
+
     val sessions = app.sessions.sessions
     val profiles = app.data.profiles.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val keys = app.data.keys.keys.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -275,5 +284,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private companion object { const val LAST_PROFILE = "last_profile" }
+    private companion object {
+        const val LAST_PROFILE = "last_profile"
+        const val AVOID_SCREEN_KEYBOARD = "avoid_screen_keyboard"
+    }
 }
