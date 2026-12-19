@@ -4,8 +4,9 @@ Terminal SSH y gestor de archivos SFTP para tablets Android. El proyecto se desa
 
 ## Estado actual
 
-**Versión 1.1.0: Fase 2 (ventanas y uso con Neovim remoto) concluida y aprobada el 18 de diciembre de 2026.**
-La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0. Todo se prueba en una tablet
+**Versión 1.2.0: Fase 3 (archivos, llaves y teclado en pantalla), con sus entregas probadas en la tablet el 19 de
+diciembre de 2026.** La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0, y la
+Fase 2 (ventanas y uso con Neovim remoto), el 18 de diciembre como versión 1.1.0. Todo se prueba en una tablet
 real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servidor SSH embebido.
 
 | Requisito | Estado |
@@ -13,6 +14,9 @@ real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servido
 | Perfiles SSH con contraseña o llave privada | Confirmado en la tablet |
 | Shell interactiva con emulador de terminal | Confirmado en la tablet |
 | Explorar, subir, descargar y borrar por SFTP, incluidas carpetas | Confirmado en la tablet |
+| Crear carpetas, renombrar y decidir ante conflictos al subir | Confirmado en la tablet |
+| Eliminar llaves y cambiar su passphrase | Confirmado en la tablet |
+| No abrir solo el teclado en pantalla con uno físico | Confirmado en la tablet |
 | Reconexión automática | Confirmada en la tablet tras perder WiFi o Tailscale |
 | Conservar conexiones al girar o redimensionar | Confirmado en la tablet |
 | Conservar conexiones en segundo plano | Confirmado en la tablet; en Huawei requiere un ajuste (ver abajo) |
@@ -43,6 +47,11 @@ conexión, la ventana se conserva con el error y un botón para reconectar.
 `Ctrl` y `Alt` valen para la siguiente tecla; con una pulsación larga quedan fijos hasta volver a tocarlos.
 Se sueltan al cambiar de ventana. `Esc` se envía siempre sin modificadores.
 
+### Teclado en pantalla
+
+Con un teclado físico conectado, el de pantalla no se abre solo en los terminales. La tecla `⌨` de la barra
+inferior lo abre y lo cierra. Se puede volver al comportamiento de siempre en `☰` → «Teclado».
+
 ### Atajos de teclado físico
 
 | Atajo | Acción |
@@ -52,6 +61,20 @@ Se sueltan al cambiar de ventana. `Esc` se envía siempre sin modificadores.
 | `Ctrl` + `Shift` + `Tab` o `L` | Rotar la disposición: mosaico, mosaico girado, maximizada |
 | `Ctrl` + `Shift` + flechas | Cambiar de ventana |
 
+### Archivos
+
+La ventana de archivos permite subir, descargar, crear carpetas, renombrar y borrar. Crear y renombrar nunca
+reemplazan nada: si el nombre está ocupado, avisan con `Ya existe: <ruta>`.
+
+Si algo de lo que se va a subir ya existe, la app pregunta antes de empezar: omitir los existentes,
+sobrescribirlos o cancelar.
+
+### Llaves
+
+Se importan al crear o editar un perfil. En `☰` → «Llaves» se ve qué perfiles usan cada una, y se puede
+cambiar, poner o quitar su passphrase, o eliminarla si ningún perfil la usa. El cambio afecta solo a la copia
+guardada en la app, no al archivo original ni al servidor.
+
 ## Datos técnicos
 
 | | |
@@ -60,7 +83,7 @@ Se sueltan al cambiar de ventana. `Esc` se envía siempre sin modificadores.
 | Android mínimo | 9 (API 28) |
 | `targetSdk` / `compileSdk` | 36 / 37.1 |
 | Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
-| Identificador | `dev.terxminator.app`, versión 1.1.0 |
+| Identificador | `dev.terxminator.app`, versión 1.2.0 |
 
 ### Librerías principales
 
@@ -75,6 +98,7 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 | `kotlinx-coroutines` | 1.11.0 | Concurrencia y estado |
 | `androidx.documentfile` | 1.1.0 | Acceso a archivos con el selector del sistema |
 | `org.apache.sshd` (MINA) | 2.20.1 | Servidor SSH embebido, solo en tests |
+| `org.robolectric` | 4.18.1 | Tests de `core/data` sin dispositivo |
 
 ## Arquitectura
 
@@ -99,6 +123,8 @@ Clases por las que empezar a leer:
 - `SshTransport`: el transporte SSH de una sesión. Ofrece además archivos (`RemoteFiles`) y confirmación
   de claves de host (`HostKeyVerifier`).
 - `SftpSession`: operaciones y transferencias de archivos.
+- `OpenSshKeyWriter.kt`: escribe llaves privadas cifradas en el formato de OpenSSH.
+- `KeyboardPolicy`: cuándo se abre el teclado en pantalla.
 - `Workspace`: disposición de las ventanas, sin dependencias de la interfaz. La dibuja `WindowHost`.
 - `TransferManager`: cola de transferencias SFTP, independiente de la pantalla.
 - `TermlibBackend`: adaptador que conecta la sesión con termlib.
@@ -132,7 +158,7 @@ primer plano mientras haya sesiones abiertas.
 - **Comando inicial por perfil:** al reconectar se abre una shell nueva. Con `tmux new -A -s main` se
   recupera el trabajo anterior.
 - **Teclado sin conexión:** lo que se escribe durante un corte se descarta, para no ejecutarlo después.
-- **Transferencias:** no sobrescriben archivos. Los enlaces a carpetas se omiten para evitar ciclos y se
+- **Transferencias:** no sobrescriben archivos sin preguntar. Los enlaces a carpetas se omiten para evitar ciclos y se
   indican al terminar una descarga.
 - **`targetSdk` 36:** con 37, Android exige un permiso adicional para conectar con equipos de la red local.
 - **Registro:** el botón «Registro» muestra los últimos eventos de red, sesiones y segundo plano. Solo está
@@ -152,6 +178,17 @@ primer plano mientras haya sesiones abiertas.
 - **Transferencias:** una cada vez por sesión. Si la sesión se cierra o reconecta, fallan y lo indican.
 - **Formulario de perfil:** el borrador sobrevive al giro solo en memoria, porque contiene secretos.
 
+### Decisiones de la Fase 3
+
+- **Conflictos al subir:** se buscan antes de subir nada. Mientras se espera la respuesta, las demás
+  transferencias de la sesión siguen. Un archivo nunca reemplaza a una carpeta ni al revés.
+- **Sobrescribir:** se escribe sobre el archivo original, así que un corte lo deja incompleto. El diálogo lo avisa.
+- **Passphrase:** la llave se vuelve a cifrar de verdad, en formato OpenSSH (aes256-ctr y bcrypt), y se
+  comprueba antes de sustituir la copia guardada. El formato lo escribe la app porque sshj solo lo lee y
+  BouncyCastle no lo cifra. No se pide la actual, que ya está guardada.
+- **Teclado en pantalla:** solo se oculta su panel. SwiftKey sigue conectado al terminal, y los filtros de
+  acentos y de letras dobles no cambian. Como termlib solo toma el foco al mostrarlo, lo pide la app.
+
 ### Segundo plano en Huawei
 
 Comprobado en una HUAWEI SLG-W09 con Android 12: el sistema congela la app unos 2 segundos después de
@@ -169,25 +206,26 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 - Con teclado físico, SwiftKey a veces devuelve teclas que ya ha escrito y salían dobles. `ImeEchoFilter` las
   descarta. En la tablet no han vuelto a salir, pero el fallo tampoco se ha repetido desde entonces, así que
   el filtro está sin confirmar. Si vuelve, copiar el registro: anota cada pulsación, sin el texto.
-- Al enfocar un terminal se abre siempre el teclado en pantalla; lo hace termlib.
 - Con el teclado en pantalla abierto y varias ventanas en horizontal, quedan bajas: conviene maximizar.
 - sshj 0.50 desactiva algoritmos antiguos como `ssh-rsa`; un servidor muy viejo puede no conectar.
 - Las transferencias interrumpidas no se reanudan.
-- No se pueden borrar llaves importadas desde la interfaz.
-- Crear carpetas y renombrar existen en `SftpSession`, pero no en la interfaz.
+- Las llaves importadas no se pueden exportar desde la app.
 
 ## Ejecutar el proyecto
 
 1. Instala la versión estable más reciente de Android Studio, compatible con AGP 9.5.
 2. Abre esta carpeta, espera a que termine la sincronización e instala el SDK 37.1 si lo solicita.
-3. Ejecuta los tests de red: clic derecho en `core/ssh/src/test` o `core/session/src/test` → **Run Tests**. Necesitan Linux o macOS,
-   pero no un dispositivo.
+3. Ejecuta los tests: clic derecho en la carpeta `src/test` de cualquier módulo → **Run Tests**. Necesitan Linux
+   o macOS con `ssh-keygen`, pero no un dispositivo.
 4. Conecta una tablet con depuración USB, o crea un emulador, y ejecuta la configuración `app`.
 
 Desde la terminal, con `JAVA_HOME` apuntando a un JDK 17 o posterior y `ANDROID_HOME` al SDK:
 
 ```bash
-./gradlew :core:ssh:test :core:session:test :app:testDebugUnitTest
+./gradlew test
 ./gradlew :app:assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:installDebug    # con la tablet conectada
 ```
+
+Si falla `:core:data:kspDebugKotlin` con «Number of loaded files in snapshots differs», es la caché incremental
+de KSP: se arregla con `./gradlew :core:data:clean`.
