@@ -50,7 +50,9 @@ class SshLink(
 
     @Synchronized
     fun start() {
-        if (job?.isActive == true) return
+        // Al publicar un fallo la tarea aún no ha terminado, pero ya no hará nada más.
+        if (job?.isActive == true && _state.value !is LinkState.Failed) return
+        _state.value = LinkState.Connecting // ya: una segunda llamada no debe arrancar otra
         job = scope.launch { supervise() }
     }
 

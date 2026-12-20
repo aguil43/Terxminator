@@ -124,6 +124,23 @@ class SshLinkTest {
         assertTrue((end as LinkState.Failed).failure is SshFailure.Network)
     }
 
+    @Test fun `reconectar justo al fallar no se pierde`() = runBlocking {
+        proxy.cut()
+        val profile = SshProfile(
+            label = "p", host = "127.0.0.1", port = proxy.port, username = "ana", auth = ProfileAuth.Password,
+        )
+        link = SshLink(connector, profile, { credentials() }, scope)
+        // Unconfined: se ejecuta dentro de la propia publicación del fallo.
+        scope.launch(Dispatchers.Unconfined) {
+            link.state.first { it is LinkState.Failed }
+            proxy.restore()
+            link.start()
+        }
+        link.start()
+        awaitConnected(10_000)
+        Unit
+    }
+
     private class MemoryHostKeys : HostKeyStore {
         private val entries = CopyOnWriteArrayList<HostKey>()
         override suspend fun find(host: String, port: Int) = entries.toList()
