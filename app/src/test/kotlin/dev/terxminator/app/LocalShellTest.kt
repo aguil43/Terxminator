@@ -1,16 +1,20 @@
 package dev.terxminator.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class LocalShellTest {
     private val home = File("/data/app/files/home")
     private val tmp = File("/data/app/cache")
+    private val rc = File("/data/app/files/etc/mkshrc")
 
     @Test
     fun startsInTheHomeOfTheAppWithTheSystemVariables() {
-        val command = localShell(home, tmp, mapOf("PATH" to "/product/bin:/system/bin", "HOME" to "/", "ANDROID_ROOT" to "/system"))
+        val command = localShell(home, tmp, rc, mapOf("PATH" to "/product/bin:/system/bin", "HOME" to "/", "ANDROID_ROOT" to "/system"))
         assertEquals("/system/bin/sh", command.path)
         assertEquals(home.path, command.directory)
         assertEquals(home.path, command.env["HOME"])
@@ -18,10 +22,22 @@ class LocalShellTest {
         assertEquals("xterm-256color", command.env["TERM"])
         assertEquals("/product/bin:/system/bin", command.env["PATH"])
         assertEquals("/system", command.env["ANDROID_ROOT"])
+        assertEquals(rc.path, command.env["ENV"])
     }
 
     @Test
     fun hasAPathEvenIfTheAppHasNone() {
-        assertEquals("/system/bin:/system/xbin", localShell(home, tmp, emptyMap()).env["PATH"])
+        assertEquals("/system/bin:/system/xbin", localShell(home, tmp, rc, emptyMap()).env["PATH"])
+    }
+
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test
+    fun theRcKeepsAndroidsAndThenTheUsers() {
+        val file = writeShellRc(File(folder.root, "etc/mkshrc"))
+        val lines = file.readLines()
+        assertEquals("[ -r /system/etc/mkshrc ] && . /system/etc/mkshrc", lines.first())
+        assertEquals("[ -r ~/.mkshrc ] && . ~/.mkshrc", lines.last())
+        assertTrue(lines.any { it.trim() == "\"\$HOME\") p=\\~ ;;" })
     }
 }

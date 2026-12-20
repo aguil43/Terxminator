@@ -1,5 +1,6 @@
 package dev.terxminator.app
 
+import java.io.File
 import android.app.Activity
 import android.app.Application
 import android.net.ConnectivityManager
@@ -113,7 +114,7 @@ class TerxApp : Application() {
     /** Una shell de la tablet, en su carpeta personal. */
     fun openLocalSession(): TerminalSession {
         val home = homeDirectory(this).apply { mkdirs() }
-        return open(LocalTransport.factory(NativePty, localShell(home, cacheDir, System.getenv()), HomeFiles(home)))
+        return open(LocalTransport.factory(NativePty, localShell(home, cacheDir, writeShellRc(File(filesDir, "etc/mkshrc")), System.getenv()), HomeFiles(home)))
     }
 
     /** Abre la sesión y arranca el servicio que evita que el sistema mate el proceso. */
