@@ -1,10 +1,12 @@
 package dev.terxminator.session.local
 
+import dev.terxminator.session.SessionFiles
 import dev.terxminator.session.TerminalChannel
 import dev.terxminator.session.TerminalEndpoint
 import dev.terxminator.session.TerminalTransport
 import dev.terxminator.session.TransportFactory
 import dev.terxminator.session.TransportState
+import dev.terxminator.ssh.FileAccess
 import dev.terxminator.ssh.TermSize
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +20,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Shells de este mismo equipo. No hay conexión que perder: está listo en cuanto arranca. */
-class LocalTransport(private val launcher: PtyLauncher, private val command: PtyCommand) : TerminalTransport {
+class LocalTransport(
+    private val launcher: PtyLauncher,
+    private val command: PtyCommand,
+    private val files: FileAccess,
+) : TerminalTransport, SessionFiles {
     override val title = "Terminal local"
     override val subtitle = "Este dispositivo"
     override val startupCommand: String? = null
@@ -32,13 +38,16 @@ class LocalTransport(private val launcher: PtyLauncher, private val command: Pty
 
     override fun retryNow() = Unit
 
+    override suspend fun openFiles() = files
+
     /** Al dejar de estar listo, la sesión cancela su shell, y eso termina el proceso. */
     override suspend fun close() {
         _state.value = TransportState.Idle
     }
 
     companion object {
-        fun factory(launcher: PtyLauncher, command: PtyCommand) = TransportFactory { LocalTransport(launcher, command) }
+        fun factory(launcher: PtyLauncher, command: PtyCommand, files: FileAccess) =
+            TransportFactory { LocalTransport(launcher, command, files) }
     }
 }
 

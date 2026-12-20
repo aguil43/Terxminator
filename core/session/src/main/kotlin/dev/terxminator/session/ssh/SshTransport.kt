@@ -1,14 +1,15 @@
 package dev.terxminator.session.ssh
 
+import dev.terxminator.session.SessionFiles
 import dev.terxminator.session.TerminalChannel
 import dev.terxminator.session.TerminalEndpoint
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.TerminalTransport
 import dev.terxminator.session.TransportFactory
 import dev.terxminator.session.TransportState
+import dev.terxminator.ssh.FileAccess
 import dev.terxminator.ssh.HostKeyStore
 import dev.terxminator.ssh.LinkState
-import dev.terxminator.ssh.SftpSession
 import dev.terxminator.ssh.ShellChannel
 import dev.terxminator.ssh.SshConnection
 import dev.terxminator.ssh.SshConnector
@@ -22,12 +23,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-/** Archivos del equipo remoto, para los transportes que los ofrecen. */
-interface RemoteFiles {
-    /** Sobre la conexión actual. No conservar la instancia: caduca al reconectar. */
-    suspend fun sftp(): SftpSession
-}
-
 /** Confirmación de claves de host tras [SshFailure.HostKeyUnknown] o [SshFailure.HostKeyChanged]. */
 interface HostKeyVerifier {
     /** Guarda la clave y vuelve a conectar. */
@@ -37,7 +32,6 @@ interface HostKeyVerifier {
     suspend fun forgetHostKey()
 }
 
-val TerminalSession.files: RemoteFiles? get() = transport as? RemoteFiles
 val TerminalSession.hostKeys: HostKeyVerifier? get() = transport as? HostKeyVerifier
 
 /** Una conexión SSH por sesión, con la reconexión de [SshLink]. */
@@ -47,7 +41,7 @@ class SshTransport(
     private val hostKeyStore: HostKeyStore,
     credentials: suspend () -> SshCredentials,
     scope: CoroutineScope,
-) : TerminalTransport, RemoteFiles, HostKeyVerifier {
+) : TerminalTransport, SessionFiles, HostKeyVerifier {
     private val link = SshLink(connector, profile, credentials, scope)
 
     override val title = profile.label
@@ -71,7 +65,7 @@ class SshTransport(
 
     override suspend fun close() = link.close()
 
-    override suspend fun sftp(): SftpSession {
+    override suspend fun openFiles(): FileAccess {
         val connected = link.state.value as? LinkState.Connected
             ?: throw IOException("La sesión no está conectada")
         return connected.connection.sftp()

@@ -84,7 +84,7 @@ class SessionService : Service() {
         val running = active.firstNotNullOfOrNull { it.status as? Transfer.Status.Running }
         if (active.isNotEmpty()) {
             val idle = if (active.any { it.status is Transfer.Status.Conflict }) {
-                "Una subida espera tu decisión: hay archivos que ya existen"
+                "Una transferencia espera tu decisión: hay archivos que ya existen"
             } else {
                 "Transferencia en cola"
             }

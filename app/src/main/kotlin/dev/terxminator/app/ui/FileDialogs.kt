@@ -68,7 +68,7 @@ internal fun nameProblem(name: String): String? = when {
     else -> null
 }
 
-/** Subidas detenidas porque algo ya existe, aunque su ventana de archivos esté cerrada. */
+/** Copias detenidas porque algo ya existe, aunque su ventana de archivos esté cerrada. */
 @Composable
 fun UploadConflictDialog(model: AppViewModel) {
     val transfers by model.transfers.collectAsStateWithLifecycle()
@@ -83,9 +83,9 @@ fun UploadConflictDialog(model: AppViewModel) {
                 paths.take(SHOWN).joinToString("\n") + more + "\n\n"
             }
             Text(
-                "${transfer.label}. Todavía no se ha subido nada.\n\n$listed" +
-                    "Sobrescribir no se puede deshacer, y si la subida se corta, el archivo del servidor " +
-                    "queda incompleto.",
+                "${transfer.label}. Todavía no se ha copiado nada.\n\n$listed" +
+                    "Sobrescribir no se puede deshacer, y si la copia se corta, el archivo queda " +
+                    "incompleto.",
             )
         },
         confirmButton = {

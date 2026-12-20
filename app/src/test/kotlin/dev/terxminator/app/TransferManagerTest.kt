@@ -5,7 +5,11 @@ import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalBackend
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.SshTransport
-import dev.terxminator.session.ssh.files
+import dev.terxminator.session.files
+import dev.terxminator.session.local.HomeFiles
+import dev.terxminator.session.local.LocalTransport
+import dev.terxminator.session.local.PtyCommand
+import dev.terxminator.session.local.PtyProcess
 import dev.terxminator.session.ssh.hostKeys
 import dev.terxminator.ssh.HostKey
 import dev.terxminator.ssh.HostKeyStore
@@ -18,6 +22,7 @@ import dev.terxminator.ssh.SshConnector
 import dev.terxminator.ssh.SshCredentials
 import dev.terxminator.ssh.SshFailure
 import dev.terxminator.ssh.SshProfile
+import dev.terxminator.ssh.TermSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -86,12 +91,32 @@ class TransferManagerTest {
         File(remote, "notas").mkdir()
         File(remote, "notas/a.txt").writeText("hola")
         val session = connect()
-        val entry = session.files!!.sftp().list("/notas").single()
+        val entry = session.files!!.openFiles().list("/notas").single()
         val target = tmp.newFolder("local")
         transfers.download(session, entry) { Directory(target) }
         val done = only()
         assertEquals(Transfer.Status.Done("Descargados 1 archivos"), done.status)
         assertEquals("/notas", done.remoteDir)
+        assertEquals("hola", File(target, "a.txt").readText())
+    }
+
+    @Test fun `en una sesion local se importa y se exporta la carpeta personal`() = test {
+        val home = tmp.newFolder("home")
+        val session = sessions.open(LocalTransport.factory({ _, _ -> IdleProcess() }, COMMAND, HomeFiles(home)))
+        session.state.first { it is SessionState.Online }
+
+        transfers.upload(session, "1 archivos", "~") { listOf(Source("a.txt", "hola")) }
+        val imported = only()
+        assertEquals("Importación de 1 archivos", imported.label)
+        assertEquals(Transfer.Status.Done("Importados 1 archivos"), imported.status)
+        assertEquals("hola", File(home, "a.txt").readText())
+        transfers.dismiss(imported.id)
+
+        val target = tmp.newFolder("exportado")
+        transfers.download(session, session.files!!.openFiles().list("~").single()) { Directory(target) }
+        val exported = only()
+        assertEquals(Transfer.Status.Done("Exportados 1 archivos"), exported.status)
+        assertEquals("~", exported.remoteDir)
         assertEquals("hola", File(target, "a.txt").readText())
     }
 
@@ -201,6 +226,16 @@ class TransferManagerTest {
 
     private fun test(block: suspend () -> Unit) = runBlocking { withTimeout(30_000) { block() } }
 
+    /** Una shell que no hace nada hasta que la cierran. */
+    private class IdleProcess : PtyProcess {
+        private val closed = CountDownLatch(1)
+        override fun read(buffer: ByteArray): Int { closed.await(); return -1 }
+        override fun write(data: ByteArray) = Unit
+        override fun resize(size: TermSize) = Unit
+        override fun waitFor() = 0
+        override fun close() = closed.countDown()
+    }
+
     private object SilentBackend : TerminalBackend {
         override fun feed(data: ByteArray) = Unit
         override fun close() = Unit
@@ -243,4 +278,6 @@ class TransferManagerTest {
         override suspend fun trust(key: HostKey) { keys += key }
         override suspend fun forget(host: String, port: Int) = keys.clear()
     }
+
+    private companion object { val COMMAND = PtyCommand("sh", listOf("sh"), emptyMap(), "/") }
 }

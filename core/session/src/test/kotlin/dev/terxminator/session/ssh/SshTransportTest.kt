@@ -4,6 +4,7 @@ import dev.terxminator.session.SessionManager
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalBackend
 import dev.terxminator.session.TerminalSession
+import dev.terxminator.session.files
 import dev.terxminator.ssh.HostKey
 import dev.terxminator.ssh.HostKeyStore
 import dev.terxminator.ssh.ProfileAuth
@@ -89,7 +90,7 @@ class SshTransportTest {
         backend.type("echo $((6*7))\n")
         withTimeout(TIMEOUT) { backend.output.first { "42" in it } }
 
-        val sftp = session.files!!.sftp()
+        val sftp = session.files!!.openFiles()
         assertTrue(sftp.list(sftp.home()).any { it.name == "notas.txt" })
 
         backend.type("exit 7\n")

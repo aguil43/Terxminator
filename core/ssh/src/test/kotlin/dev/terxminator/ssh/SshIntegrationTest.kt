@@ -171,7 +171,7 @@ class SshIntegrationTest {
 
     @Test fun `los nombres remotos no pueden salir del destino`() {
         for (name in listOf("..", ".", "", "../x", "a/b")) {
-            assertThrows(IOException::class.java) { SftpSession.requireSafeName(name) }
+            assertThrows(IOException::class.java) { FileAccess.requireSafeName(name) }
         }
     }
 

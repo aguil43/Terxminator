@@ -1,13 +1,14 @@
 package dev.terxminator.app
 
 import dev.terxminator.session.TerminalSession
-import dev.terxminator.session.ssh.files
+import dev.terxminator.session.files
+import dev.terxminator.session.local.LocalTransport
 import dev.terxminator.ssh.EntryType
+import dev.terxminator.ssh.FileAccess
 import dev.terxminator.ssh.LocalDirectory
 import dev.terxminator.ssh.LocalSource
 import dev.terxminator.ssh.OnConflict
 import dev.terxminator.ssh.RemoteEntry
-import dev.terxminator.ssh.SftpSession
 import dev.terxminator.ssh.TransferProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -37,7 +38,7 @@ data class Transfer(
     val sessionId: Long,
     /** Qué se transfiere, para la interfaz: «Descarga de fotos/». */
     val label: String,
-    /** Carpeta remota afectada: el destino de una subida, o la que contiene lo descargado. */
+    /** Carpeta de la sesión afectada: el destino de una subida, o la que contiene lo descargado. */
     val remoteDir: String,
     val status: Status,
 ) {
@@ -55,7 +56,7 @@ data class Transfer(
 }
 
 /**
- * Transferencias SFTP con alcance de proceso: siguen aunque se cierre la pantalla, mientras viva la
+ * Transferencias de archivos con alcance de proceso: siguen aunque se cierre la pantalla, mientras viva la
  * sesión. Una cada vez por sesión, en orden; si la sesión se cierra o reconecta, fallan y lo dicen.
  */
 class TransferManager(private val scope: CoroutineScope) {
@@ -74,11 +75,11 @@ class TransferManager(private val scope: CoroutineScope) {
 
     fun download(session: TerminalSession, entry: RemoteEntry, into: () -> LocalDirectory) {
         val name = if (entry.isDirectory) "${entry.name}/" else entry.name
-        enqueue(session, "Descarga de $name", entry.path.substringBeforeLast('/', "/").ifEmpty { "/" }) {
-            exclusive { sftp, progress ->
-                val report = sftp.download(entry, withContext(Dispatchers.IO) { into() }, progress)
+        enqueue(session, "${session.wording.download} de $name", entry.path.substringBeforeLast('/', "/").ifEmpty { "/" }) {
+            exclusive { access, progress ->
+                val report = access.download(entry, withContext(Dispatchers.IO) { into() }, progress)
                 val skipped = if (report.skipped.isEmpty()) "" else ". Omitidos: ${report.skipped.joinToString()}"
-                "Descargados ${report.files} archivos$skipped"
+                "${session.wording.downloaded} ${report.files} archivos$skipped"
             }
         }
     }
@@ -88,25 +89,25 @@ class TransferManager(private val scope: CoroutineScope) {
      * Si algo ya existe, pregunta antes de subir nada; mientras espera deja pasar a las siguientes.
      */
     fun upload(session: TerminalSession, label: String, remoteDir: String, sources: () -> List<LocalSource>) {
-        enqueue(session, "Subida de $label", remoteDir) {
+        enqueue(session, "${session.wording.upload} de $label", remoteDir) {
             var list = emptyList<LocalSource>()
-            suspend fun send(sftp: SftpSession, onConflict: OnConflict, progress: (TransferProgress) -> Unit): String {
-                val reports = list.map { sftp.upload(it, remoteDir, onConflict, progress) }
+            suspend fun send(access: FileAccess, onConflict: OnConflict, progress: (TransferProgress) -> Unit): String {
+                val reports = list.map { access.upload(it, remoteDir, onConflict, progress) }
                 val skipped = reports.sumOf { it.skipped.size }
-                return "Subidos ${reports.sumOf { it.files }} archivos" +
+                return "${session.wording.uploaded} ${reports.sumOf { it.files }} archivos" +
                     if (skipped == 0) "" else ". Omitidos $skipped que ya existían"
             }
 
             var conflicts = emptyList<String>()
-            val summary = exclusive { sftp, progress ->
+            val summary = exclusive { access, progress ->
                 list = withContext(Dispatchers.IO) { sources() }
-                if (list.isEmpty()) throw IOException("No hay nada que subir")
-                conflicts = list.flatMap { sftp.conflicts(it, remoteDir) }
-                if (conflicts.isEmpty()) send(sftp, OnConflict.FAIL, progress) else null
+                if (list.isEmpty()) throw IOException("No hay ningún archivo")
+                conflicts = list.flatMap { access.conflicts(it, remoteDir) }
+                if (conflicts.isEmpty()) send(access, OnConflict.FAIL, progress) else null
             }
             summary ?: run {
                 val decision = askAbout(conflicts)
-                exclusive { sftp, progress -> send(sftp, decision, progress) }
+                exclusive { access, progress -> send(access, decision, progress) }
             }
         }
     }
@@ -161,10 +162,10 @@ class TransferManager(private val scope: CoroutineScope) {
     /** Lo que una transferencia en curso puede hacer con la sesión. */
     private inner class Turn(val id: Long, val session: TerminalSession, val lock: Mutex) {
         /** Espera su turno y ocupa la sesión mientras dura [block]. */
-        suspend fun <T> exclusive(block: suspend (SftpSession, (TransferProgress) -> Unit) -> T): T = lock.withLock {
+        suspend fun <T> exclusive(block: suspend (FileAccess, (TransferProgress) -> Unit) -> T): T = lock.withLock {
             setStatus(id, Transfer.Status.Running("", null))
             val files = session.files ?: throw IOException("Esta sesión no ofrece archivos")
-            block(files.sftp()) { setProgress(id, it) }
+            block(files.openFiles()) { setProgress(id, it) }
         }
 
         /** Fuera de turno: el usuario puede tardar en contestar. */
@@ -195,5 +196,15 @@ class TransferManager(private val scope: CoroutineScope) {
     private fun setStatus(id: Long, status: Transfer.Status) =
         _transfers.update { list -> list.map { if (it.id == id) it.copy(status = status) else it } }
 }
+
+/** En una sesión local no hay servidor: los archivos entran y salen de la carpeta personal. */
+private enum class Wording(val upload: String, val uploaded: String, val download: String, val downloaded: String) {
+    REMOTE("Subida", "Subidos", "Descarga", "Descargados"),
+    LOCAL("Importación", "Importados", "Exportación", "Exportados"),
+}
+
+private val TerminalSession.wording get() = if (isLocal) Wording.LOCAL else Wording.REMOTE
+
+val TerminalSession.isLocal get() = transport is LocalTransport
 
 private val RemoteEntry.isDirectory get() = type == EntryType.DIRECTORY

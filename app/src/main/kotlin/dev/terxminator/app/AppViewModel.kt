@@ -15,11 +15,11 @@ import dev.terxminator.app.ui.ProfileForm
 import dev.terxminator.data.StoredKey
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.SshTransport
-import dev.terxminator.session.ssh.files
+import dev.terxminator.session.files
+import dev.terxminator.ssh.FileAccess
 import dev.terxminator.ssh.LocalSource
 import dev.terxminator.ssh.OnConflict
 import dev.terxminator.ssh.RemoteEntry
-import dev.terxminator.ssh.SftpSession
 import dev.terxminator.ssh.SshProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -177,7 +177,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         keysForm?.stopChanging()
     }
 
-    // --- SFTP -------------------------------------------------------------------------------
+    // --- Archivos -------------------------------------------------------------------------------
 
     val transfers = app.transfers.transfers
 
@@ -248,20 +248,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Una operación cada vez por sesión. [action] devuelve la ruta que mostrar, o null para seguir en la actual. */
-    private fun files(session: TerminalSession, label: String, action: suspend (SftpSession) -> String?) {
+    private fun files(session: TerminalSession, label: String, action: suspend (FileAccess) -> String?) {
         val current = _files.value[session.id] ?: FilesState(session.id)
         if (current.busy != null) return
         _files.update { it + (session.id to current.copy(busy = label)) }
         filesJobs[session.id] = launchReporting {
             var path = current.path
             try {
-                val sftp = (session.files ?: throw IOException("Esta sesión no ofrece archivos")).sftp()
+                val access = (session.files ?: throw IOException("Esta sesión no ofrece archivos")).openFiles()
                 try {
-                    path = action(sftp) ?: path
+                    path = action(access) ?: path
                 } finally {
                     // También tras un fallo: la operación pudo completarse a medias.
                     if (path.isNotEmpty()) {
-                        val entries = sftp.list(path)
+                        val entries = access.list(path)
                         updateFiles(session.id) { it.copy(path = path, entries = entries) }
                     }
                 }

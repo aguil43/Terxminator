@@ -12,6 +12,7 @@ import dev.terxminator.session.SessionManager
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.TransportFactory
+import dev.terxminator.session.local.HomeFiles
 import dev.terxminator.session.local.LocalTransport
 import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.ssh.SshConnector
@@ -113,7 +114,7 @@ class TerxApp : Application() {
     /** Una shell de la tablet, en una carpeta propia de la app que se borra al desinstalarla. */
     fun openLocalSession(): TerminalSession {
         val home = File(filesDir, "home").apply { mkdirs() }
-        return open(LocalTransport.factory(NativePty, localShell(home, cacheDir, System.getenv())))
+        return open(LocalTransport.factory(NativePty, localShell(home, cacheDir, System.getenv()), HomeFiles(home)))
     }
 
     /** Abre la sesión y arranca el servicio que evita que el sistema mate el proceso. */

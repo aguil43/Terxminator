@@ -28,10 +28,12 @@ import androidx.compose.ui.unit.dp
 import dev.terxminator.app.AppViewModel
 import dev.terxminator.app.FilesState
 import dev.terxminator.app.Transfer
+import dev.terxminator.app.isLocal
 import dev.terxminator.session.TerminalSession
+import dev.terxminator.session.local.HomeFiles
 import dev.terxminator.ssh.EntryType
+import dev.terxminator.ssh.FileAccess
 import dev.terxminator.ssh.RemoteEntry
-import dev.terxminator.ssh.SftpSession
 
 @Composable
 fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, modifier: Modifier = Modifier) {
@@ -58,9 +60,11 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
     Column(modifier) {
         Text(state.path, Modifier.padding(12.dp), style = MaterialTheme.typography.titleSmall)
         FlowRow { // las ventanas del mosaico pueden ser estrechas
-            TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { uploadFiles.launch(arrayOf("*/*")) }) { Text("Subir") }
-            TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { uploadTree.launch(null) }) { Text("Subir carpeta") }
+            TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { uploadFiles.launch(arrayOf("*/*")) }) { Text(if (session.isLocal) "Importar" else "Subir") }
+            TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { uploadTree.launch(null) }) { Text(if (session.isLocal) "Importar carpeta" else "Subir carpeta") }
             TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { creating = true }) { Text("Nueva carpeta") }
+            // Una shell puede haber cambiado la carpeta mientras se mira.
+            TextButton(enabled = idle && state.path.isNotEmpty(), onClick = { model.browse(session, state.path) }) { Text("Actualizar") }
             if (state.path.isEmpty()) {
                 TextButton(enabled = idle, onClick = { model.loadFiles(session) }) { Text("Reintentar") }
             }
@@ -71,9 +75,9 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         LazyColumn(Modifier.weight(1f)) {
-            if (state.path.isNotEmpty() && state.path != "/") {
+            if (state.path.isNotEmpty() && state.path != "/" && state.path != HomeFiles.HOME) {
                 item {
-                    TextButton(enabled = idle, onClick = { model.browse(session, SftpSession.join(state.path, "..")) }) {
+                    TextButton(enabled = idle, onClick = { model.browse(session, FileAccess.join(state.path, "..")) }) {
                         Text("↑ Directorio superior")
                     }
                 }
@@ -89,7 +93,7 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
                         if (!isDirectory) {
                             Text("${entry.size} B", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton(enabled = idle, onClick = { chosenPath = entry.path; downloadTo.launch(null) }) { Text("Descargar") }
+                        TextButton(enabled = idle, onClick = { chosenPath = entry.path; downloadTo.launch(null) }) { Text(if (session.isLocal) "Exportar" else "Descargar") }
                         TextButton(enabled = idle, onClick = { renamingPath = entry.path }) { Text("Renombrar") }
                         TextButton(enabled = idle, onClick = { deleting = entry }) { Text("Borrar") }
                     }

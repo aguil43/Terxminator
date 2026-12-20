@@ -4,7 +4,7 @@ import dev.terxminator.session.SessionManager
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalBackend
 import dev.terxminator.session.TerminalSession
-import dev.terxminator.session.ssh.files
+import dev.terxminator.session.files
 import dev.terxminator.ssh.TermSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +17,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -35,13 +36,14 @@ class LocalTransportTest {
         failure?.let { throw it }
         FakeProcess(size).also { launched += it }
     }
+    private val files = HomeFiles(File("/tmp"))
     private lateinit var backend: FakeBackend
     private val manager = SessionManager({ onInput, onResize -> FakeBackend(onInput, onResize).also { backend = it } }, scope)
 
     @After
     fun tearDown() = scope.cancel()
 
-    private fun open() = manager.open(LocalTransport.factory(launcher, COMMAND))
+    private fun open() = manager.open(LocalTransport.factory(launcher, COMMAND, files))
 
     private fun nextProcess() = checkNotNull(launched.poll(TIMEOUT, TimeUnit.MILLISECONDS)) { "No arrancó nada" }
 
@@ -49,11 +51,11 @@ class LocalTransportTest {
         withTimeout(TIMEOUT) { state.first { it is T } as T }
 
     @Test
-    fun runsWithoutConnectingAndOffersNoRemoteFiles() = runBlocking {
+    fun runsWithoutConnectingAndOffersTheHomeFolder() = runBlocking {
         val session = open()
         session.awaitState<SessionState.Online>()
         assertEquals(TermSize(80, 24), nextProcess().openedWith)
-        assertNull(session.files)
+        assertSame(files, session.files!!.openFiles())
     }
 
     @Test

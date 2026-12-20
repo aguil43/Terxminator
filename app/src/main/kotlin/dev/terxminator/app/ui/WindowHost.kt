@@ -72,7 +72,7 @@ import dev.terxminator.app.WindowState
 import dev.terxminator.app.Workspace
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
-import dev.terxminator.session.ssh.files
+import dev.terxminator.session.files
 import kotlinx.coroutines.delay
 import org.connectbot.terminal.Terminal
 
