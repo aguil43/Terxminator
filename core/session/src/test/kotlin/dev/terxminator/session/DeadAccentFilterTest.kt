@@ -41,4 +41,10 @@ class DeadAccentFilterTest {
         assertEquals("x\u007f\u001b[A", sent("x", "\u007f", "\u001b[A"))
         assertEquals("", sent())
     }
+
+    @Test fun `cambia la tilde y el circunflejo tipográficos por los de la shell`() {
+        assertEquals("ls ~/x", sent("l", "s", " ", "\u02dc", "/", "x"))
+        assertEquals("^", sent("\u02c6"))
+        assertEquals("´~", sent("´", "\u02dc"))
+    }
 }

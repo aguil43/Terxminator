@@ -113,7 +113,9 @@ class TerxApp : Application() {
 
     /** Una shell de la tablet, en su carpeta personal. */
     fun openLocalSession(): TerminalSession {
-        val home = homeDirectory(this).apply { mkdirs() }
+        // filesDir es /data/user/0/…, un enlace; la shell ve la ruta real (/data/data/…) y el prompt
+        // solo pone ~ si HOME es esa misma.
+        val home = homeDirectory(this).apply { mkdirs() }.let { runCatching { it.canonicalFile }.getOrDefault(it) }
         return open(LocalTransport.factory(NativePty, localShell(home, cacheDir, writeShellRc(File(filesDir, "etc/mkshrc")), System.getenv()), HomeFiles(home)))
     }
 

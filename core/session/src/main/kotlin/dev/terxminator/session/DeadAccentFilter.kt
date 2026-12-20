@@ -6,13 +6,15 @@ import java.text.Normalizer
  * Algunos teclados (SwiftKey) confirman el acento suelto y después la letra ya acentuada: "´" y "á".
  * Retiene el acento hasta la siguiente entrada y lo descarta si esta ya lo incluye.
  *
- * Solo "´" y "¨": "`", "^" y "~" se usan en la shell y deben llegar al momento.
+ * Solo "´" y "¨": "`", "^" y "~" se usan en la shell y deben llegar al momento. Algunos teclados
+ * (el de Huawei) escriben estos dos como "˜" y "ˆ", que la shell no entiende: se cambian por "~" y "^".
  * Espera un bloque por cada texto confirmado y llamadas desde un único hilo.
  */
 class DeadAccentFilter(private val send: (ByteArray) -> Unit) {
     private var pending: String? = null
 
-    fun accept(data: ByteArray) {
+    fun accept(input: ByteArray) {
+        val data = SPACING[input.toString(Charsets.UTF_8)]?.toByteArray() ?: input
         val accent = pending
         pending = null
         // Dos bytes es lo que ocupan "´" y "¨" en UTF-8.
@@ -40,5 +42,6 @@ class DeadAccentFilter(private val send: (ByteArray) -> Unit) {
         const val ENTER: Byte = 0x0d
         const val TAB: Byte = 0x09
         val COMBINING = mapOf("´" to '\u0301', "¨" to '\u0308')
+        val SPACING = mapOf("\u02dc" to "~", "\u02c6" to "^")
     }
 }
