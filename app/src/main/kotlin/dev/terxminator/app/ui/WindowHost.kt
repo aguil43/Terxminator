@@ -132,7 +132,7 @@ fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Mod
             val area = DpSize(maxWidth, maxHeight)
             if (tiles.isEmpty()) {
                 Text(
-                    if (layout.windows.isEmpty()) "Abre un perfil desde el menú ☰" else "Todas las ventanas están minimizadas",
+                    if (layout.windows.isEmpty()) "Abre un terminal desde el menú ☰" else "Todas las ventanas están minimizadas",
                     Modifier.align(Alignment.Center),
                 )
             }

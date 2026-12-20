@@ -5,7 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
 /**
- * De dónde salen las shells de una sesión: hoy una conexión SSH; en el futuro, un proceso local.
+ * De dónde salen las shells de una sesión: una conexión SSH o un proceso local.
  * [TerminalSession] solo conoce esta interfaz. Lo propio de cada transporte (archivos remotos,
  * claves de host) lo implementa el transporte aparte y se consulta con `session.transport as? …`;
  * ver el paquete `ssh`.

@@ -31,7 +31,7 @@ class SessionService : Service() {
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Sesiones SSH", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, "Sesiones de terminal", NotificationManager.IMPORTANCE_LOW),
         )
         showForeground(sessions.sessions.value.size)
         scope.launch {
@@ -75,7 +75,7 @@ class SessionService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-            .setContentTitle("Sesiones SSH abiertas: $count")
+            .setContentTitle("Sesiones abiertas: $count")
             .setContentIntent(open)
             .addAction(0, "Cerrar todas", closeAll)
             .setOngoing(true)

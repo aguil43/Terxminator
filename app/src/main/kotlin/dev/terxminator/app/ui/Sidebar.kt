@@ -24,7 +24,7 @@ import dev.terxminator.app.AppViewModel
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.ssh.SshProfile
 
-/** Perfiles, sesiones abiertas y transferencias. [onChosen]: se abrió o eligió una sesión. */
+/** Terminal local, perfiles, sesiones abiertas y transferencias. [onChosen]: se abrió o eligió una sesión. */
 @Composable
 fun Sidebar(
     model: AppViewModel,
@@ -38,6 +38,12 @@ fun Sidebar(
     val transfers by model.transfers.collectAsStateWithLifecycle()
 
     LazyColumn(modifier) {
+        item {
+            LocalRow(onOpen = {
+                model.openLocal()
+                onChosen()
+            })
+        }
         item {
             Header("Perfiles") {
                 TextButton(onClick = model::showKeys) { Text("Llaves") }
@@ -100,6 +106,14 @@ private fun KeyboardSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
         )
         Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun LocalRow(onOpen: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text("Terminal local")
+        Text("Abre una shell en este dispositivo", style = MaterialTheme.typography.bodySmall)
     }
 }
 

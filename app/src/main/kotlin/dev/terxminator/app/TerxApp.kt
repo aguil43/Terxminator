@@ -7,9 +7,12 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Bundle
 import dev.terxminator.data.DataStore
+import dev.terxminator.pty.NativePty
 import dev.terxminator.session.SessionManager
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
+import dev.terxminator.session.TransportFactory
+import dev.terxminator.session.local.LocalTransport
 import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.ssh.SshConnector
 import dev.terxminator.ssh.SshProfile
@@ -19,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Raíz de dependencias. Lo que vive aquí sobrevive a la recreación de la Activity. */
 class TerxApp : Application() {
@@ -103,9 +107,17 @@ class TerxApp : Application() {
         override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
+    fun openSession(profile: SshProfile): TerminalSession =
+        open(SshTransport.factory(connector, profile, data.hostKeys) { data.profiles.credentialsFor(profile) })
+
+    /** Una shell de la tablet, en una carpeta propia de la app que se borra al desinstalarla. */
+    fun openLocalSession(): TerminalSession {
+        val home = File(filesDir, "home").apply { mkdirs() }
+        return open(LocalTransport.factory(NativePty, localShell(home, cacheDir, System.getenv())))
+    }
+
     /** Abre la sesión y arranca el servicio que evita que el sistema mate el proceso. */
-    fun openSession(profile: SshProfile): TerminalSession {
-        val transport = SshTransport.factory(connector, profile, data.hostKeys) { data.profiles.credentialsFor(profile) }
+    private fun open(transport: TransportFactory): TerminalSession {
         return sessions.open(transport).also {
             workspace.open(WindowContent.Terminal(it.id))
             SessionService.start(this)

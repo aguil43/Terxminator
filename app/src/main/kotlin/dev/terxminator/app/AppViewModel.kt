@@ -75,23 +75,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Trae al frente la ventana del terminal de la sesión. */
     fun select(id: Long) = workspace.open(WindowContent.Terminal(id))
 
-    fun open(profile: SshProfile) {
-        app.openSession(profile)
-        prefs.edit { putLong(LAST_PROFILE, profile.id) }
-    }
+    fun open(profile: SshProfile) { app.openSession(profile) }
+
+    fun openLocal() { app.openLocalSession() }
 
     /**
-     * Terminal nuevo sin elegir nada: el perfil de la ventana enfocada, el último abierto o el único
-     * que haya. Cuando existan sesiones locales, este es el punto que abrirá una.
+     * Terminal nuevo sin elegir nada: otro del mismo perfil si la ventana enfocada es de SSH; si no,
+     * una shell de la tablet.
      */
     fun openDefaultTerminal() {
         val focusedSession = workspace.layout.value.focused?.content?.sessionId
         val focused = sessions.value.firstOrNull { it.id == focusedSession }?.transport as? SshTransport
-        val saved = profiles.value
-        val profile = saved.firstOrNull { it.id == focused?.profile?.id }
-            ?: saved.firstOrNull { it.id == prefs.getLong(LAST_PROFILE, -1) }
-            ?: saved.singleOrNull()
-        if (profile != null) open(profile) else _message.value = "Abre primero un perfil desde el menú ☰"
+        // El guardado, por si se ha editado desde que se abrió esa ventana.
+        val profile = profiles.value.firstOrNull { it.id == focused?.profile?.id }
+        if (profile != null) open(profile) else openLocal()
     }
 
     /** Al cerrarse la sesión, TerxApp cierra sus ventanas. */
@@ -285,7 +282,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
-        const val LAST_PROFILE = "last_profile"
         const val AVOID_SCREEN_KEYBOARD = "avoid_screen_keyboard"
     }
 }

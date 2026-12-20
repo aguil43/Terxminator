@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "Terxminator"
-include(":core:ssh", ":core:session", ":core:data", ":app")
+include(":core:ssh", ":core:session", ":core:pty", ":core:data", ":app")

@@ -30,6 +30,7 @@ android {
 
 dependencies {
     implementation(project(":core:session"))
+    implementation(project(":core:pty"))
     implementation(project(":core:data"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
