@@ -1,7 +1,6 @@
 package dev.terxminator.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -27,6 +26,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import dev.terxminator.app.AppViewModel
 import dev.terxminator.app.FilesState
+import dev.terxminator.app.PickFiles
+import dev.terxminator.app.PickFolder
 import dev.terxminator.app.Transfer
 import dev.terxminator.app.isLocal
 import dev.terxminator.session.TerminalSession
@@ -45,15 +46,15 @@ fun FilesPane(state: FilesState, session: TerminalSession, model: AppViewModel, 
     val transfers by model.transfers.collectAsStateWithLifecycle()
     val idle = state.busy == null
 
-    val downloadTo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val downloadTo = rememberLauncherForActivityResult(remember { PickFolder(excludeHome = session.isLocal) }) { uri ->
         val entry = state.entries.firstOrNull { it.path == chosenPath }
         if (uri != null && entry != null) model.download(session, entry, uri)
         chosenPath = null
     }
-    val uploadFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val uploadFiles = rememberLauncherForActivityResult(remember { PickFiles(excludeHome = session.isLocal) }) { uris ->
         if (uris.isNotEmpty()) model.uploadFiles(session, uris)
     }
-    val uploadTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val uploadTree = rememberLauncherForActivityResult(remember { PickFolder(excludeHome = session.isLocal) }) { uri ->
         if (uri != null) model.uploadTree(session, uri)
     }
 

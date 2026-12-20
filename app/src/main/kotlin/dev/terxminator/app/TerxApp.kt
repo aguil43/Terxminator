@@ -23,7 +23,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** Raíz de dependencias. Lo que vive aquí sobrevive a la recreación de la Activity. */
 class TerxApp : Application() {
@@ -111,9 +110,9 @@ class TerxApp : Application() {
     fun openSession(profile: SshProfile): TerminalSession =
         open(SshTransport.factory(connector, profile, data.hostKeys) { data.profiles.credentialsFor(profile) })
 
-    /** Una shell de la tablet, en una carpeta propia de la app que se borra al desinstalarla. */
+    /** Una shell de la tablet, en su carpeta personal. */
     fun openLocalSession(): TerminalSession {
-        val home = File(filesDir, "home").apply { mkdirs() }
+        val home = homeDirectory(this).apply { mkdirs() }
         return open(LocalTransport.factory(NativePty, localShell(home, cacheDir, System.getenv()), HomeFiles(home)))
     }
 

@@ -223,17 +223,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun rename(session: TerminalSession, entry: RemoteEntry, name: String) =
         files(session, "Renombrando ${entry.name}…") { it.rename(entry, name); null }
 
-    fun download(session: TerminalSession, entry: RemoteEntry, destination: Uri) =
+    fun download(session: TerminalSession, entry: RemoteEntry, destination: Uri) {
+        if (copiesHomeOntoItself(session, listOf(destination))) return
         app.transfers.download(session, entry) {
             SafDirectory(DocumentFile.fromTreeUri(app, destination) ?: throw IOException("Destino no válido"), resolver)
         }
-
-    fun uploadFiles(session: TerminalSession, uris: List<Uri>) = upload(session, "${uris.size} archivos") {
-        uris.mapNotNull { DocumentFile.fromSingleUri(app, it) }.map { SafSource(it, resolver) }
     }
 
-    fun uploadTree(session: TerminalSession, uri: Uri) = upload(session, "una carpeta") {
-        listOfNotNull(DocumentFile.fromTreeUri(app, uri)).map { SafSource(it, resolver) }
+    fun uploadFiles(session: TerminalSession, uris: List<Uri>) {
+        if (copiesHomeOntoItself(session, uris)) return
+        upload(session, "${uris.size} archivos") {
+            uris.mapNotNull { DocumentFile.fromSingleUri(app, it) }.map { SafSource(it, resolver) }
+        }
+    }
+
+    fun uploadTree(session: TerminalSession, uri: Uri) {
+        if (copiesHomeOntoItself(session, listOf(uri))) return
+        upload(session, "una carpeta") {
+            listOfNotNull(DocumentFile.fromTreeUri(app, uri)).map { SafSource(it, resolver) }
+        }
+    }
+
+    /** El selector no debería ofrecerla, pero no todos respetan [PickFiles] y [PickFolder]. */
+    private fun copiesHomeOntoItself(session: TerminalSession, uris: List<Uri>): Boolean {
+        val own = session.isLocal && uris.any { it.authority == HomeDocumentsProvider.authority(app) }
+        if (own) _message.value = "Eso ya está en la carpeta personal. Para copiar dentro de ella, usa «cp» en el terminal"
+        return own
     }
 
     fun cancelTransfer(id: Long) = app.transfers.cancel(id)

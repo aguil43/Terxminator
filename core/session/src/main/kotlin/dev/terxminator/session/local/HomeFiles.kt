@@ -43,6 +43,44 @@ class HomeFiles(home: File, io: CoroutineDispatcher = Dispatchers.IO) : FileAcce
         if (inside.isEmpty()) HOME else join(HOME, inside)
     }
 
+    /**
+     * Un archivo o carpeta para mostrarlo fuera de la app, o null si no se puede. Un enlace a un archivo de
+     * aquí se ve como ese archivo; los enlaces a carpetas no se muestran, porque pueden formar ciclos.
+     */
+    suspend fun document(path: String): RemoteEntry? = call {
+        val item = if (path == HOME) real(path) else entry(path)
+        if (!Files.exists(item, NOFOLLOW_LINKS)) return@call null
+        val isLink = Files.isSymbolicLink(item)
+        val target = try {
+            real(path)
+        } catch (_: IOException) {
+            return@call null
+        }
+        val attributes = Files.readAttributes(target, BasicFileAttributes::class.java)
+        val type = attributes.type()
+        if (type != EntryType.FILE && (isLink || type != EntryType.DIRECTORY)) return@call null
+        RemoteEntry(path, path.substringAfterLast('/'), type, attributes.size(), attributes.lastModifiedTime().toMillis() / 1000)
+    }
+
+    /** El archivo de verdad, siguiendo enlaces, si está dentro de la carpeta personal. */
+    suspend fun locate(path: String): File = call { real(path).toFile() }
+
+    /** Crea un archivo o carpeta vacíos. Si el nombre está ocupado usa «nombre (1).ext». Devuelve la ruta. */
+    suspend fun createFree(dir: String, name: String, directory: Boolean): String = call {
+        requireSafeName(name)
+        val dot = if (directory) -1 else name.lastIndexOf('.')
+        val (base, extension) = if (dot > 0) name.substring(0, dot) to name.substring(dot) else name to ""
+        generateSequence(0) { it + 1 }.firstNotNullOf { number ->
+            val path = join(dir, if (number == 0) name else "$base ($number)$extension")
+            try {
+                if (directory) Files.createDirectory(entry(path)) else Files.createFile(entry(path))
+                path
+            } catch (_: FileAlreadyExistsException) {
+                null
+            }
+        }
+    }
+
     override suspend fun <T> call(block: () -> T): T = withContext(io) { explaining { block() } }
 
     override fun entries(path: String): List<RemoteEntry> = Files.newDirectoryStream(real(path)).use { children ->

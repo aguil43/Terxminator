@@ -16,6 +16,7 @@ android {
         versionName = "1.2.0"
     }
     buildFeatures { compose = true }
+    testOptions.unitTests.isIncludeAndroidResources = true
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -44,6 +45,7 @@ dependencies {
     implementation(libs.termlib)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric) // el proveedor de documentos
     testImplementation(libs.mina.sshd.core)
     testImplementation(libs.mina.sshd.sftp)
 }

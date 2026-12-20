@@ -25,6 +25,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Solo el sistema puede llamarlo; las demás apps, a través de lo que elija el usuario. -->
+        <provider
+            android:name=".HomeDocumentsProvider"
+            android:authorities="${applicationId}.home"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+
         <service
             android:name=".SessionService"
             android:exported="false"
