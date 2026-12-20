@@ -1,12 +1,13 @@
 # Terxminator
 
-Terminal SSH y gestor de archivos SFTP para tablets Android. El proyecto se desarrolla por fases.
+Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proyecto se desarrolla por fases.
 
 ## Estado actual
 
-**Versión 1.2.0: Fase 3 (archivos, llaves y teclado en pantalla) concluida y aprobada el 20 de diciembre de 2026.**
-La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0, y la
-Fase 2 (ventanas y uso con Neovim remoto), el 18 de diciembre como versión 1.1.0. Todo se prueba en una tablet
+**Versión 1.3.0: Fase 4 (terminal local y sus archivos), pendiente de aprobación.**
+La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0; la Fase 2 (ventanas y
+uso con Neovim remoto), el 18 de diciembre como 1.1.0, y la Fase 3 (archivos, llaves y teclado en pantalla),
+el 20 de diciembre como 1.2.0. Todo se prueba en una tablet
 real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servidor SSH embebido.
 
 | Requisito | Estado |
@@ -26,7 +27,11 @@ real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servido
 | Atajos de teclado físico | Confirmados en la tablet con un Magnetic Keyboard de Huawei |
 | Barra lateral plegable y uso en vertical | Confirmado en la tablet |
 | Transferencias que siguen al cerrar la pantalla | Implementado; falta probarlo con archivos grandes |
-| Shell local y Neovim local | Fase posterior |
+| Shell local de Android en el mosaico, con la misma entrada que SSH | Confirmada en la tablet |
+| Importar y exportar archivos de la carpeta personal | Confirmado en la tablet |
+| Carpeta personal en el selector de archivos de Android | Implementado; probado con tests de Robolectric |
+| Icono de la app | Implementado |
+| Neovim local y gestor de paquetes | Fase 5 |
 
 ## Uso
 
@@ -39,8 +44,18 @@ a la izquierda; en vertical, arriba.
 El botón `⋯` de la barra inferior muestra las acciones de la ventana enfocada: archivos, principal, maximizar,
 minimizar y cerrar. Las que no se ven quedan en una franja encima de la barra.
 
-Cerrar un terminal termina su sesión SSH, y al terminar la shell (`exit`) se cierra su ventana. Si falla la
+Cerrar un terminal termina su sesión, y al terminar la shell (`exit`) se cierra su ventana. Si falla la
 conexión, la ventana se conserva con el error y un botón para reconectar.
+
+### Terminal local
+
+«Terminal local», en la barra lateral, abre la shell que trae Android (`/system/bin/sh`, mksh) en la
+carpeta personal de la app, `~` (`/data/data/dev.terxminator.app/files/home`). Usa la misma barra de teclas,
+teclado y atajos que SSH. Lee `~/.profile` al empezar y `~/.mkshrc` en cada shell interactiva; el prompt muestra
+`~` y, si el último comando falló, su código.
+
+Al cerrar la ventana, o al salir de la shell, terminan también los procesos que dejó en segundo plano,
+incluidos los lanzados con `nohup`.
 
 ### Barra de teclas
 
@@ -56,7 +71,7 @@ inferior lo abre y lo cierra. Se puede volver al comportamiento de siempre en `�
 
 | Atajo | Acción |
 |---|---|
-| `Ctrl` + `Shift` + `Enter` | Terminal nuevo, con el perfil de la ventana enfocada o el último abierto |
+| `Ctrl` + `Shift` + `Enter` | Terminal nuevo: con el perfil de la ventana enfocada si es SSH; si no, local |
 | `Ctrl` + `Shift` + `W` | Cerrar la ventana enfocada, sin confirmación |
 | `Ctrl` + `Shift` + `Tab` o `L` | Rotar la disposición: mosaico, mosaico girado, maximizada |
 | `Ctrl` + `Shift` + flechas | Cambiar de ventana |
@@ -68,6 +83,11 @@ reemplazan nada: si el nombre está ocupado, avisan con `Ya existe: <ruta>`.
 
 Si algo de lo que se va a subir ya existe, la app pregunta antes de empezar: omitir los existentes,
 sobrescribirlos o cancelar.
+
+En un terminal local la ventana muestra `~`, con «Importar» y «Exportar» en lugar de subir y descargar.
+Además, `~` aparece como «Terxminator» en el selector de archivos de Android. Así se sube desde ella o se
+descarga en ella en una sesión SSH, y otras apps pueden abrir o guardar ahí, siempre lo que el usuario elija.
+En un terminal local el selector no la ofrece, para no copiar `~` dentro de sí misma.
 
 ### Llaves
 
@@ -83,7 +103,8 @@ guardada en la app, no al archivo original ni al servidor.
 | Android mínimo | 9 (API 28) |
 | `targetSdk` / `compileSdk` | 36 / 37.1 |
 | Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
-| Identificador | `dev.terxminator.app`, versión 1.2.0 |
+| Código nativo | C por JNI (ndk-build), NDK 28.2.13676358; arm64-v8a, armeabi-v7a, x86 y x86_64 |
+| Identificador | `dev.terxminator.app`, versión 1.3.0 |
 
 ### Librerías principales
 
@@ -98,19 +119,21 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 | `kotlinx-coroutines` | 1.11.0 | Concurrencia y estado |
 | `androidx.documentfile` | 1.1.0 | Acceso a archivos con el selector del sistema |
 | `org.apache.sshd` (MINA) | 2.20.1 | Servidor SSH embebido, solo en tests |
-| `org.robolectric` | 4.18.1 | Tests de `core/data` sin dispositivo |
+| `org.robolectric` | 4.18.1 | Tests de `core/data` y `app` sin dispositivo |
 
 ## Arquitectura
 
 ```
-:app ──► :core:session ──► :core:ssh
-  └────► :core:data ─────────┘
+:app ──► :core:pty ──► :core:session ──► :core:ssh
+  ├──────────────────────┘                  │
+  └────► :core:data ────────────────────────┘
 ```
 
 | Módulo | Tipo | Contenido |
 |---|---|---|
 | `core/ssh` | Kotlin puro | Conexión, autenticación, claves de host, shell, SFTP y reconexión |
-| `core/session` | Kotlin puro | Estado de cada sesión, `SessionManager` y el transporte SSH de las sesiones |
+| `core/session` | Kotlin puro | Estado de cada sesión, `SessionManager` y los transportes SSH y local |
+| `core/pty` | Android + C | Pseudoterminal: crea el proceso, cambia su tamaño y lo termina |
 | `core/data` | Android | Perfiles, llaves y hosts conocidos; cifrado de secretos |
 | `app` | Android | Interfaz, ventanas, transferencias, servicio en primer plano y adaptadores |
 
@@ -119,10 +142,12 @@ Clases por las que empezar a leer:
 - `SshConnector`: abre y autentica una conexión.
 - `SshLink`: la vigila y decide cuándo reintentar.
 - `TerminalSession`: une un transporte con el emulador y publica el estado de la sesión. No depende de
-  SSH: solo conoce `TerminalTransport`, para admitir sesiones locales más adelante.
+  SSH: solo conoce `TerminalTransport`, que implementan `SshTransport` y `LocalTransport`.
 - `SshTransport`: el transporte SSH de una sesión. Ofrece además archivos (`RemoteFiles`) y confirmación
   de claves de host (`HostKeyVerifier`).
-- `SftpSession`: operaciones y transferencias de archivos.
+- `LocalTransport`: el transporte de la shell local, sobre `PtyLauncher` (en Android, `NativePty`).
+- `FileAccess`: recorridos y transferencias comunes a `SftpSession` (servidor) y `HomeFiles` (`~`).
+- `HomeDocumentsProvider`: `~` en el selector de archivos de Android.
 - `OpenSshKeyWriter.kt`: escribe llaves privadas cifradas en el formato de OpenSSH.
 - `KeyboardPolicy`: cuándo se abre el teclado en pantalla.
 - `Workspace`: disposición de las ventanas, sin dependencias de la interfaz. La dibuja `WindowHost`.
@@ -189,6 +214,21 @@ primer plano mientras haya sesiones abiertas.
 - **Teclado en pantalla:** solo se oculta su panel. SwiftKey sigue conectado al terminal, y los filtros de
   acentos y de letras dobles no cambian. Como termlib solo toma el foco al mostrarlo, lo pide la app.
 
+### Decisiones de la Fase 4
+
+- **PTY propia en C:** unas 250 líneas por JNI, sin depender de Termux. El mismo `pty.c` se compila también
+  para el PC y los tests lo prueban con procesos reales: tamaño, señales, código de salida y procesos que quedan en segundo plano.
+- **Un solo camino de entrada:** la shell local es otro `TerminalTransport`. El teclado, los filtros de
+  acentos y letras dobles, la barra de teclas y las ventanas son los mismos que en SSH.
+- **Shell del sistema:** `/system/bin/sh` como shell de inicio de sesión, con `TERM=xterm-256color` y las
+  variables de Android. `HOME` usa la ruta real de la carpeta (`/data/data/…`), no el enlace
+  `/data/user/0/…`, para que coincida con lo que ve la shell.
+- **Archivos sin permisos nuevos:** nada de acceso a todo el almacenamiento. `~` es privada y se comparte
+  solo a través del selector de Android, archivo a archivo o carpeta a carpeta, como elija el usuario. Las
+  rutas nunca salen de `~`, y los enlaces simbólicos que apuntan a carpetas o fuera de ella no se muestran.
+- **`˜` y `ˆ`:** algunos teclados, como el de Huawei, escriben estos caracteres en lugar de `~` y `^`, que
+  la shell sí entiende. Se cambian al enviarlos, también por SSH.
+
 ### Segundo plano en Huawei
 
 Comprobado en una HUAWEI SLG-W09 con Android 12: el sistema congela la app unos 2 segundos después de
@@ -210,14 +250,20 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 - sshj 0.50 desactiva algoritmos antiguos como `ssh-rsa`; un servidor muy viejo puede no conectar.
 - Las transferencias interrumpidas no se reanudan.
 - Las llaves importadas no se pueden exportar desde la app.
+- Desde Android 10 no se pueden ejecutar archivos de `~`: `./script.sh` falla, pero `sh script.sh` funciona.
+  Neovim local, en la Fase 5, necesitará otra solución.
+- La shell local solo trae las órdenes de Android (toybox): no hay `vi`, y Android limita a 32 los procesos
+  hijos de la app. `/sdcard` no se ve desde la shell; se usa «Importar» y «Exportar».
+- La app no tiene firma propia: desinstalarla borra los perfiles y `~`. Al instalar encima se conservan.
 
 ## Ejecutar el proyecto
 
 1. Instala la versión estable más reciente de Android Studio, compatible con AGP 9.5.
 2. Abre esta carpeta, espera a que termine la sincronización e instala el SDK 37.1 si lo solicita.
-3. Ejecuta los tests: clic derecho en la carpeta `src/test` de cualquier módulo → **Run Tests**. Necesitan Linux
-   o macOS con `ssh-keygen`, pero no un dispositivo.
-4. Conecta una tablet con depuración USB, o crea un emulador, y ejecuta la configuración `app`.
+3. Instala el NDK 28.2.13676358 desde el SDK Manager si no lo hace solo.
+4. Ejecuta los tests: clic derecho en la carpeta `src/test` de cualquier módulo → **Run Tests**. Necesitan Linux
+   o macOS con `ssh-keygen` y un compilador de C (`cc`), pero no un dispositivo.
+5. Conecta una tablet con depuración USB, o crea un emulador, y ejecuta la configuración `app`.
 
 Desde la terminal, con `JAVA_HOME` apuntando a un JDK 17 o posterior y `ANDROID_HOME` al SDK:
 
