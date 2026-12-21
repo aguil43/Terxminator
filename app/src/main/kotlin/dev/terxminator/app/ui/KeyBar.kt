@@ -46,13 +46,14 @@ class BarAction(val label: String, val run: () -> Unit)
  * ventana enfocada en su lugar. Usa pointerInput y no botones ni menús emergentes: podrían tomar el
  * foco, y el terminal perdería su conexión con el teclado.
  *
- * [sendKey] envía una tecla de libvterm al terminal enfocado (TerminalEmulator.dispatchKey); es null si la
+ * [onPaste] pega el portapapeles en el terminal enfocado. [sendKey] envía una tecla de libvterm al terminal enfocado (TerminalEmulator.dispatchKey); es null si la
  * ventana enfocada no es un terminal. [onKeyboard] abre o cierra el teclado
  * en pantalla; es null cuando ya se abre solo.
  */
 @Composable
 fun BottomBar(
     onMenu: () -> Unit,
+    onPaste: (() -> Unit)? = null,
     sendKey: ((mask: Int, key: Int) -> Unit)?,
     modifiers: StickyModifiers,
     title: String,
@@ -86,6 +87,7 @@ fun BottomBar(
             sendKey != null -> TerminalKeys(sendKey, modifiers)
             else -> Spacer(Modifier.weight(8f))
         }
+        if (!open && onPaste != null) ActionKey("Pegar", "Pegar", weight = 1.3f, onTap = onPaste)
         if (!open && sendKey != null && onKeyboard != null) {
             ActionKey("⌨", "Teclado en pantalla", onTap = onKeyboard)
         }

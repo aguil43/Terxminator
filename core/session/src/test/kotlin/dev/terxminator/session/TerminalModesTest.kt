@@ -88,4 +88,35 @@ class TerminalModesTest {
         )
         assertEquals("X10 no pasa de 223", (223 + 32).toByte(), mouseWheel(false, 400, 1, MouseEncoding.X10)[4])
     }
+
+    @Test fun `pegado protegido`() {
+        feed("\u001b[?2004h")
+        assertTrue(modes.bracketedPaste)
+        feed("\u001b[?2004l")
+        assertFalse(modes.bracketedPaste)
+        feed("\u001b[?2004h\u001bc")
+        assertFalse("RIS lo quita", modes.bracketedPaste)
+    }
+
+    @Test fun `al pegar, saltos de linea como Intro y sin controles`() {
+        assertEquals("ls -la\rcd /tmp\r", cleanPaste("ls -la\r\ncd /tmp\n"))
+        assertEquals("a\rb\rc", cleanPaste("a\rb\nc"))
+        assertEquals("tab\tsí ñ 🙂", cleanPaste("tab\tsí ñ 🙂"))
+        assertEquals("no escapa: [201~rm -rf x", cleanPaste("no escapa: \u001b[201~rm -rf x"))
+        assertEquals("ab", cleanPaste("a\u0003\u007f\u009bb"))
+    }
+
+    @Test fun `lineas que se ejecutarian`() {
+        assertEquals(1, pastedLines("ls"))
+        assertEquals(1, pastedLines("ls\r"))
+        assertEquals(2, pastedLines("ls\rpwd"))
+        assertEquals(3, pastedLines("a\rb\rc\r\r"))
+    }
+
+    @Test fun `solo se pregunta con varias lineas sin proteccion`() {
+        assertEquals(PastePlan.Send("ls -la\r"), planPaste("ls -la\n", bracketedPaste = false))
+        assertEquals(PastePlan.Confirm("ls\rpwd", 2), planPaste("ls\npwd", bracketedPaste = false))
+        assertEquals("Claude Code, Neovim, bash", PastePlan.Send("ls\rpwd"), planPaste("ls\npwd", bracketedPaste = true))
+        assertEquals(null, planPaste("\u001b\u0003", bracketedPaste = false))
+    }
 }

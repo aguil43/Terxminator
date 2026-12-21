@@ -8,7 +8,7 @@ import android.view.KeyEvent
  * la tablet Huawei de pruebas.
  */
 enum class Shortcut {
-    NEW_TERMINAL, CLOSE_WINDOW, NEXT_ARRANGEMENT, NEXT_WINDOW, PREVIOUS_WINDOW;
+    NEW_TERMINAL, CLOSE_WINDOW, NEXT_ARRANGEMENT, NEXT_WINDOW, PREVIOUS_WINDOW, COPY, PASTE;
 
     companion object {
         fun of(event: KeyEvent): Shortcut? =
@@ -25,6 +25,8 @@ enum class Shortcut {
             KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_L -> NEXT_ARRANGEMENT
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> NEXT_WINDOW
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> PREVIOUS_WINDOW
+            KeyEvent.KEYCODE_C -> COPY
+            KeyEvent.KEYCODE_V -> PASTE
             else -> null
         }
     }

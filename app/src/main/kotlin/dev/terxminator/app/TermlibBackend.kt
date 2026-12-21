@@ -33,6 +33,9 @@ class TermlibBackend(
         emulator.writeInput(data)
     }
 
+    /** Texto ya limpio (cleanPaste). libvterm lo marca como pegado si el programa lo pidió (modo 2004). */
+    fun paste(text: String) = emulator.pasteText(text)
+
     /** Un paso al deslizar sobre un programa que no deja historial (ver programScroll). */
     fun scrollStep(target: ScrollTarget, up: Boolean, col: Int, row: Int) {
         when (target) {

@@ -34,6 +34,8 @@ class BottomBarTest {
 
     private val modifiers = StickyModifiers()
 
+    private var pastes = 0
+
     private fun showBar(actions: List<BarAction> = emptyList(), withField: Boolean = false) {
         val focus = FocusRequester()
         compose.setContent {
@@ -43,6 +45,7 @@ class BottomBarTest {
                 }
                 BottomBar(
                     onMenu = { },
+                    onPaste = { pastes++ },
                     sendKey = { mask, key -> sent += mask to key },
                     modifiers = modifiers,
                     title = "sesión 1",
@@ -108,10 +111,18 @@ class BottomBarTest {
     @Test fun `tocar la barra no quita el foco`() {
         showBar(actions = listOf(BarAction("Archivos") { }), withField = true)
         compose.onNodeWithTag("campo").assertIsFocused()
-        listOf("Ctrl", "Escape", "Derecha", "Menú", "Acciones de la ventana", "Volver a las teclas").forEach {
+        listOf("Ctrl", "Escape", "Derecha", "Pegar", "Menú", "Acciones de la ventana", "Volver a las teclas").forEach {
             compose.onNodeWithContentDescription(it).performClick()
             compose.onNodeWithTag("campo").assertIsFocused()
         }
+    }
+
+    @Test fun `Pegar esta en la barra y se oculta con las acciones`() {
+        showBar(actions = listOf(BarAction("Archivos") { }))
+        compose.onNodeWithContentDescription("Pegar").performClick()
+        assertEquals(1, pastes)
+        compose.onNodeWithContentDescription("Acciones de la ventana").performClick()
+        compose.onNodeWithContentDescription("Pegar").assertDoesNotExist()
     }
 
     private companion object {

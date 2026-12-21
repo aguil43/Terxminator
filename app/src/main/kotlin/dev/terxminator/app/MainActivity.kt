@@ -76,9 +76,21 @@ class MainActivity : ComponentActivity() {
         }
         Shortcut.NEXT_WINDOW -> model.workspace.focusNeighbor(1)
         Shortcut.PREVIOUS_WINDOW -> model.workspace.focusNeighbor(-1)
+        Shortcut.COPY -> {
+            // Desde Android 13 el sistema ya avisa de lo copiado.
+            val copied = model.copyFocused()
+            when {
+                copied == null -> toast("No hay nada seleccionado")
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> toast("Copiado")
+                else -> Unit
+            }
+        }
+        Shortcut.PASTE -> model.pasteFocused()
     }
 
     private var arrangementToast: Toast? = null
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

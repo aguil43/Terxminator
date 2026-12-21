@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.terxminator.app.AppViewModel
+import dev.terxminator.app.PendingPaste
 import dev.terxminator.session.SessionState
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.ssh.hostKeys
@@ -93,6 +94,7 @@ fun AppScreen(model: AppViewModel = viewModel()) {
     model.profileForm?.let { form -> ProfileEditor(form, model, onClose = model::closeProfileForm) }
     model.keysForm?.let { form -> KeysDialog(form, model, onClose = model::closeKeys) }
     UploadConflictDialog(model)
+    model.pendingPaste?.let { PasteDialog(it, onPaste = model::confirmPaste, onCancel = model::cancelPaste) }
     if (showLog) DiagnosticsDialog(onClose = { showLog = false })
     message?.let {
         AlertDialog(
@@ -143,3 +145,25 @@ internal fun SessionState.describe(): String = when (this) {
     is SessionState.Failed -> "Error: $message"
     is SessionState.Ended -> "Terminada" + (exitStatus?.let { " (código $it)" } ?: "")
 }
+
+/** Varias líneas en un programa que no protege el pegado: cada una se ejecutaría al momento. */
+@Composable
+fun PasteDialog(paste: PendingPaste, onPaste: () -> Unit, onCancel: () -> Unit) {
+    val shown = paste.text.trimEnd('\r').split('\r')
+    val preview = shown.take(PREVIEW_LINES).joinToString("\n") { it.take(PREVIEW_WIDTH) } +
+        if (shown.size > PREVIEW_LINES) "\n…" else ""
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("¿Pegar ${paste.lines} líneas?") },
+        text = {
+            Text(
+                "El programa no protege el pegado: cada línea se ejecutará en cuanto llegue.\n\n$preview",
+            )
+        },
+        confirmButton = { TextButton(onClick = onPaste) { Text("Pegar") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancelar") } },
+    )
+}
+
+private const val PREVIEW_LINES = 6
+private const val PREVIEW_WIDTH = 80

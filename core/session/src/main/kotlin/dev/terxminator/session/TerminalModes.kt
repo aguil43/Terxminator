@@ -21,6 +21,13 @@ class TerminalModes {
     @Volatile var mouseEncoding = MouseEncoding.X10
         private set
 
+    /**
+     * El programa protege el pegado (modo 2004): recibe el texto marcado y no ejecuta cada línea al
+     * llegar. Lo activan bash, zsh, Neovim o Claude Code; no la shell local (mksh).
+     */
+    @Volatile var bracketedPaste = false
+        private set
+
     private val tracking = BooleanArray(3) // 1000, 1002, 1003: cada uno se activa y desactiva por separado
     private var sgr = false
     private var urxvt = false
@@ -62,6 +69,7 @@ class TerminalModes {
                 "1003" -> tracking[2] = on
                 "1006" -> sgr = on
                 "1015" -> urxvt = on
+                "2004" -> bracketedPaste = on
             }
         }
         publish()
@@ -72,6 +80,7 @@ class TerminalModes {
         tracking.fill(false)
         sgr = false
         urxvt = false
+        bracketedPaste = false
         publish()
     }
 
@@ -113,3 +122,47 @@ fun mouseWheel(up: Boolean, col: Int, row: Int, encoding: MouseEncoding): ByteAr
 
 private const val WHEEL_UP = 64
 private const val WHEEL_DOWN = 65
+
+/**
+ * Texto del portapapeles listo para el terminal: los saltos de línea como Intro (CR), igual que xterm,
+ * y sin caracteres de control. Un Esc pegado podría cerrar antes de tiempo el pegado protegido
+ * (`ESC[201~`) y hacer que el resto se ejecutara como órdenes.
+ */
+fun cleanPaste(text: String): String = buildString(text.length) {
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        when {
+            c == '\r' -> {
+                append('\r')
+                if (i + 1 < text.length && text[i + 1] == '\n') i++
+            }
+            c == '\n' -> append('\r')
+            c == '\t' -> append(c)
+            c < ' ' || c == '\u007f' || c in '\u0080'..'\u009f' -> Unit
+            else -> append(c)
+        }
+        i++
+    }
+}
+
+/** Líneas que se ejecutarían una a una al pegar sin protección; un Intro solo al final no cuenta. */
+fun pastedLines(cleaned: String): Int = cleaned.trimEnd('\r').count { it == '\r' } + 1
+
+/** Qué hacer con un texto pegado. */
+sealed interface PastePlan {
+    val text: String
+
+    data class Send(override val text: String) : PastePlan
+
+    /** Varias líneas sin protección: se ejecutarían una a una, así que se pregunta antes. */
+    data class Confirm(override val text: String, val lines: Int) : PastePlan
+}
+
+/** null si no queda nada que pegar tras limpiarlo. */
+fun planPaste(text: String, bracketedPaste: Boolean): PastePlan? {
+    val clean = cleanPaste(text)
+    if (clean.isEmpty()) return null
+    val lines = pastedLines(clean)
+    return if (lines > 1 && !bracketedPaste) PastePlan.Confirm(clean, lines) else PastePlan.Send(clean)
+}

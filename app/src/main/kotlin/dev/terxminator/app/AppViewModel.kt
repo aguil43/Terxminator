@@ -1,6 +1,7 @@
 package dev.terxminator.app
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
@@ -14,6 +15,8 @@ import dev.terxminator.app.ui.KeysForm
 import dev.terxminator.app.ui.ProfileForm
 import dev.terxminator.data.StoredKey
 import dev.terxminator.session.TerminalSession
+import dev.terxminator.session.PastePlan
+import dev.terxminator.session.planPaste
 import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.session.files
 import dev.terxminator.ssh.FileAccess
@@ -32,7 +35,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.connectbot.terminal.SelectionController
 import java.io.IOException
+
+/** Varias líneas que se ejecutarían una a una: se pegan solo si el usuario lo confirma. */
+data class PendingPaste(val sessionId: Long, val text: String, val lines: Int)
 
 data class FilesState(
     val sessionId: Long,
@@ -144,6 +151,68 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteKey(key: StoredKey) = launchReporting { app.data.keys.delete(key.id) }
 
     fun run(action: suspend () -> Unit) = launchReporting { action() }
+
+    // --- Copiar y pegar ------------------------------------------------------------------------
+
+    private val clipboard = application.getSystemService(ClipboardManager::class.java)
+
+    /** La selección de cada terminal, que termlib entrega al mostrarlo. */
+    private val selections = mutableMapOf<Long, SelectionController>()
+
+    fun selectionAvailable(sessionId: Long, controller: SelectionController) {
+        selections[sessionId] = controller
+    }
+
+    fun selectionGone(sessionId: Long) {
+        selections.remove(sessionId)
+    }
+
+    var pendingPaste by mutableStateOf<PendingPaste?>(null)
+        private set
+
+    /** La sesión del terminal enfocado; null si la ventana enfocada es de archivos. */
+    private fun focusedTerminal(): TerminalSession? {
+        val window = workspace.layout.value.focused?.takeIf { it.content is WindowContent.Terminal } ?: return null
+        return sessions.value.firstOrNull { it.id == window.content.sessionId }
+    }
+
+    /** Copia la selección del terminal enfocado. Devuelve el texto copiado, o null si no había. */
+    fun copyFocused(): String? {
+        val session = focusedTerminal() ?: return null
+        val controller = selections[session.id]?.takeIf { it.isSelectionActive } ?: return null
+        return controller.copySelection().ifEmpty { null }
+    }
+
+    fun pasteFocused() {
+        focusedTerminal()?.let(::pasteClipboard)
+    }
+
+    fun pasteClipboard(session: TerminalSession) {
+        val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString()
+        if (text.isNullOrEmpty()) {
+            _message.value = "El portapapeles está vacío"
+            return
+        }
+        paste(session, text)
+    }
+
+    /** Sin protección (modo 2004), cada línea se ejecuta al llegar: con varias, se pregunta antes. */
+    fun paste(session: TerminalSession, text: String) {
+        val backend = session.backend as? TermlibBackend ?: return
+        when (val plan = planPaste(text, backend.modes.bracketedPaste)) {
+            is PastePlan.Send -> backend.paste(plan.text)
+            is PastePlan.Confirm -> pendingPaste = PendingPaste(session.id, plan.text, plan.lines)
+            null -> Unit
+        }
+    }
+
+    fun confirmPaste() {
+        val pending = pendingPaste ?: return
+        pendingPaste = null
+        (sessions.value.firstOrNull { it.id == pending.sessionId }?.backend as? TermlibBackend)?.paste(pending.text)
+    }
+
+    fun cancelPaste() { pendingPaste = null }
 
     // --- Formulario de perfil -------------------------------------------------------------
 

@@ -165,6 +165,7 @@ fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Mod
         val session = focused?.let { byId.getValue(it.content.sessionId) }
         BottomBar(
             onMenu = onMenu,
+            onPaste = session?.takeIf { focused.content is WindowContent.Terminal }?.let { { model.pasteClipboard(it) } },
             sendKey = (session?.backend as? TermlibBackend)?.emulator
                 ?.takeIf { focused.content is WindowContent.Terminal }
                 ?.let { emulator -> emulator::dispatchKey },
@@ -339,6 +340,7 @@ private fun Window(
             is WindowContent.Terminal -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 val backend = session.backend as TermlibBackend
                 val focus = remember { FocusRequester() }
+                DisposableEffect(session.id) { onDispose { model.selectionGone(session.id) } }
                 // termlib solo toma el foco al mostrar el teclado o al tocar: sin él, las teclas físicas
                 // no llegarían a una ventana recién abierta o elegida con un atajo.
                 LaunchedEffect(hasKeyboard) {
@@ -369,6 +371,9 @@ private fun Window(
                     },
                     // El servidor recibe un solo tamaño, al soltar la separación.
                     resizeSuspended = resizing,
+                    // «Pegar» en el menú de la selección y desde el teclado en pantalla.
+                    onPasteRequest = { model.pasteClipboard(session) },
+                    onSelectionControllerAvailable = { model.selectionAvailable(session.id, it) },
                 )
                 ConnectionNotice(session, Modifier.align(Alignment.TopCenter))
             }
