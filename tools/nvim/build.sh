@@ -58,6 +58,13 @@ if ! skip source; then
   # carpeta en que se compila.
   sed -i 's|^set(VTERM_TEST_FILE .*|set(VTERM_TEST_FILE vterm_test_output)|' "$SRC/CMakeLists.txt"
   grep -q '^set(VTERM_TEST_FILE vterm_test_output)' "$SRC/CMakeLists.txt"
+  # Bionic guarda una sola locale para todas las categorías: el setlocale(LC_NUMERIC, "C") con que Neovim
+  # asegura el punto decimal le quitaba el UTF-8 a todo (v:ctype "C", error en :checkhealth). En Android
+  # sobra: los números usan siempre el punto.
+  sed -i 's|^\(\s*\)setlocale(LC_NUMERIC, "C");$|#ifndef __ANDROID__\n\1setlocale(LC_NUMERIC, "C");\n#endif|' "$SRC/src/nvim/os/lang.c"
+  calls=$(grep -c 'setlocale(LC_NUMERIC, "C");' "$SRC/src/nvim/os/lang.c")
+  [ "$calls" -gt 0 ] && [ "$(grep -c '^#ifndef __ANDROID__$' "$SRC/src/nvim/os/lang.c")" = "$calls" ] ||
+    { echo "No se pudo parchear lang.c" >&2; exit 1; }
   done_stage source
 fi
 

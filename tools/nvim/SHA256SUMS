@@ -1,4 +1,4 @@
-a5cdad08e6a16650e32604ccefdc7fb47df017e1b54e924eb5e130b2072e9712  app/src/main/jniLibs/arm64-v8a/libnvim.so
+11521d363702ffe39e903d518a8a9cab81e5077007aa6085e6be081acbcb3391  app/src/main/jniLibs/arm64-v8a/libnvim.so
 79aa53a7d13c563262ab14ceac385cc6764de036942a70dda8b0ee42b5779f42  app/src/main/jniLibs/arm64-v8a/libts_c.so
 c2bc101d66c1d57a6e4fae745e3218d05be5be3ef016dc1be7dde23c32042259  app/src/main/jniLibs/arm64-v8a/libts_diff.so
 f4a6cec63056637a84dc1bd336b891d6565c7e62c83c2dbddf38c6f6a4c5ed95  app/src/main/jniLibs/arm64-v8a/libts_lua.so
