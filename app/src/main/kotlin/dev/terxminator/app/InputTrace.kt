@@ -26,7 +26,9 @@ object InputTrace {
         synchronized(this) {
             val same = if (event.keyCode == lastKey) " =tecla" else ""
             lastKey = event.keyCode
-            log("$stage acción=${event.action} disp=${event.deviceId} scan=${event.scanCode != 0} flags=0x${event.flags.toString(16)} rep=${event.repeatCount}$same")
+            // Solo el nombre de Esc y Atrás: el de una letra sería el texto.
+            val name = if (event.keyCode == KeyEvent.KEYCODE_ESCAPE || event.keyCode == KeyEvent.KEYCODE_BACK) " ${KeyEvent.keyCodeToString(event.keyCode)}" else ""
+            log("$stage$name acción=${event.action} disp=${event.deviceId} scan=${event.scanCode != 0} flags=0x${event.flags.toString(16)} rep=${event.repeatCount}$same")
         }
     }
 

@@ -57,9 +57,15 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi") // falso positivo: es API pública de Activity
     override fun dispatchKeyEvent(event: KeyEvent) = handleKey(event) || super.dispatchKeyEvent(event)
 
-    /** true si la tecla es de un atajo y no debe seguir hacia el terminal. */
+    /** true si la tecla es de un atajo, o un Esc ya enviado al terminal, y no debe seguir su camino. */
     private fun handleKey(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP) return shortcutKeys.remove(event.keyCode)
+        if (EscapeKey.isEscape(event) && event.action == KeyEvent.ACTION_DOWN &&
+            model.escapeFocused(EscapeKey.modifiers(event))
+        ) {
+            shortcutKeys += event.keyCode // que al soltarla tampoco la vea Android
+            return true
+        }
         val shortcut = Shortcut.of(event)
         if (shortcut == null || event.action != KeyEvent.ACTION_DOWN) return false
         shortcutKeys += event.keyCode

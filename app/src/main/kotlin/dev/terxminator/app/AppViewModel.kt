@@ -198,6 +198,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return controller.copySelection().ifEmpty { null }
     }
 
+    /** Esc del teclado físico al terminal enfocado (ver [EscapeKey]). false si no hay terminal enfocado. */
+    fun escapeFocused(modifiers: Int): Boolean {
+        val backend = focusedTerminal()?.backend as? TermlibBackend ?: return false
+        backend.escape(modifiers)
+        return true
+    }
+
     fun pasteFocused() {
         focusedTerminal()?.let(::pasteClipboard)
     }
