@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.terxminator.app.AppViewModel
@@ -336,6 +337,7 @@ private fun Window(
     ) {
         when (window.content) {
             is WindowContent.Terminal -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                val backend = session.backend as TermlibBackend
                 val focus = remember { FocusRequester() }
                 // termlib solo toma el foco al mostrar el teclado o al tocar: sin él, las teclas físicas
                 // no llegarían a una ventana recién abierta o elegida con un atajo.
@@ -348,8 +350,15 @@ private fun Window(
                     Diagnostics.log("La ventana ${window.id} no pudo tomar el foco")
                 }
                 Terminal(
-                    terminalEmulator = (session.backend as TermlibBackend).emulator,
-                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                    terminalEmulator = backend.emulator,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .programScroll(
+                            target = { backend.modes.scrollTarget() },
+                            grid = { backend.emulator.dimensions.let { IntSize(it.columns, it.rows) } },
+                            onStep = backend::scrollStep,
+                        ),
                     keyboardEnabled = hasKeyboard,
                     showSoftKeyboard = showOnScreenKeyboard,
                     focusRequester = focus,
