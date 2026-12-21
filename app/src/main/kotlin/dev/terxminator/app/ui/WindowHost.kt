@@ -164,7 +164,9 @@ fun WindowHost(model: AppViewModel, onMenu: () -> Unit, modifier: Modifier = Mod
         val session = focused?.let { byId.getValue(it.content.sessionId) }
         BottomBar(
             onMenu = onMenu,
-            emulator = (session?.backend as? TermlibBackend)?.emulator?.takeIf { focused.content is WindowContent.Terminal },
+            sendKey = (session?.backend as? TermlibBackend)?.emulator
+                ?.takeIf { focused.content is WindowContent.Terminal }
+                ?.let { emulator -> emulator::dispatchKey },
             modifiers = modifiers,
             title = session?.let { focused.title(it) }.orEmpty(),
             actions = if (session == null) emptyList() else windowActions(focused, session, layout, model),

@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.VTermKey
 
 /** Acción sobre la ventana enfocada. */
@@ -47,13 +46,14 @@ class BarAction(val label: String, val run: () -> Unit)
  * ventana enfocada en su lugar. Usa pointerInput y no botones ni menús emergentes: podrían tomar el
  * foco, y el terminal perdería su conexión con el teclado.
  *
- * [emulator] es null si la ventana enfocada no es un terminal. [onKeyboard] abre o cierra el teclado
+ * [sendKey] envía una tecla de libvterm al terminal enfocado (TerminalEmulator.dispatchKey); es null si la
+ * ventana enfocada no es un terminal. [onKeyboard] abre o cierra el teclado
  * en pantalla; es null cuando ya se abre solo.
  */
 @Composable
 fun BottomBar(
     onMenu: () -> Unit,
-    emulator: TerminalEmulator?,
+    sendKey: ((mask: Int, key: Int) -> Unit)?,
     modifiers: StickyModifiers,
     title: String,
     actions: List<BarAction>,
@@ -83,10 +83,10 @@ fun BottomBar(
                     }
                 }
             }
-            emulator != null -> TerminalKeys(emulator, modifiers)
+            sendKey != null -> TerminalKeys(sendKey, modifiers)
             else -> Spacer(Modifier.weight(8f))
         }
-        if (!open && emulator != null && onKeyboard != null) {
+        if (!open && sendKey != null && onKeyboard != null) {
             ActionKey("⌨", "Teclado en pantalla", onTap = onKeyboard)
         }
         if (actions.isNotEmpty()) {
@@ -98,10 +98,10 @@ fun BottomBar(
 }
 
 @Composable
-private fun RowScope.TerminalKeys(emulator: TerminalEmulator, modifiers: StickyModifiers) {
+private fun RowScope.TerminalKeys(sendKey: (mask: Int, key: Int) -> Unit, modifiers: StickyModifiers) {
     // libvterm elige la secuencia según el modo que haya pedido la aplicación remota (p. ej. Neovim).
     fun send(key: Int, mask: Int = modifiers.mask) {
-        emulator.dispatchKey(mask, key)
+        sendKey(mask, key)
         modifiers.clearTransients()
     }
     // Siempre sin modificadores: Ctrl+Esc no es un Esc para el programa remoto.

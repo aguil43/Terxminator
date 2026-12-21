@@ -1,0 +1,53 @@
+# Comprueba cada cambio en dev y main: tests (incluidos los de la interfaz, con Robolectric), lint y
+# compilación. No firma ni publica nada: las versiones se firman fuera, con la llave propia.
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # La imagen ya trae el SDK de Android; faltan la plataforma, el NDK y las build-tools del proyecto.
+      - name: Paquetes del SDK de Android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.1" "ndk;28.2.13676358" "build-tools;36.1.0" > /dev/null
+
+      # Caché de Gradle y comprobación del wrapper.
+      - uses: gradle/actions/setup-gradle@v4
+
+      # cc (tests de la PTY) y ssh-keygen (tests de llaves) vienen en la imagen.
+      - name: Tests, lint y compilación
+        run: ./gradlew test :app:lintDebug :app:assembleDebug
+
+      - name: Informes
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informes
+          path: |
+            **/build/reports/
+            **/build/test-results/
+          retention-days: 7

@@ -45,7 +45,10 @@ dependencies {
     implementation(libs.termlib)
 
     testImplementation(libs.junit)
-    testImplementation(libs.robolectric) // el proveedor de documentos
+    testImplementation(libs.robolectric) // el proveedor de documentos y la interfaz
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest) // Activity vacía para los tests de Compose; no va en release
     testImplementation(libs.mina.sshd.core)
     testImplementation(libs.mina.sshd.sftp)
 }
