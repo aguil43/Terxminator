@@ -18,4 +18,12 @@ class PickFolder(private val excludeHome: Boolean) : ActivityResultContracts.Ope
     override fun createIntent(context: Context, input: Uri?) = super.createIntent(context, input).excludingHome(excludeHome)
 }
 
+/** Dónde guardar una copia de seguridad: nunca dentro de la carpeta personal, que va en la copia. */
+class SaveBackup : ActivityResultContracts.CreateDocument("application/octet-stream") {
+    override fun createIntent(context: Context, input: String) = super.createIntent(context, input).excludingHome(true)
+}
+
+/** Para importar no se excluye: tras reinstalar, la carpeta personal está vacía de todos modos. */
+class OpenBackup : ActivityResultContracts.OpenDocument()
+
 private fun Intent.excludingHome(exclude: Boolean) = putExtra(DocumentsContract.EXTRA_EXCLUDE_SELF, exclude)

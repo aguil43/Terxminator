@@ -64,6 +64,9 @@ internal interface ProfileDao {
     @Query("SELECT * FROM profiles WHERE id = :id")
     suspend fun get(id: Long): ProfileEntity?
 
+    @Query("SELECT * FROM profiles ORDER BY id")
+    suspend fun all(): List<ProfileEntity>
+
     @Upsert
     suspend fun upsert(profile: ProfileEntity)
 
@@ -78,6 +81,9 @@ internal interface KeyDao {
 
     @Query("SELECT * FROM ssh_keys WHERE id = :id")
     suspend fun get(id: Long): KeyEntity?
+
+    @Query("SELECT * FROM ssh_keys ORDER BY id")
+    suspend fun all(): List<KeyEntity>
 
     @Insert
     suspend fun insert(key: KeyEntity): Long
@@ -97,6 +103,9 @@ internal interface KeyDao {
 internal interface KnownHostDao {
     @Query("SELECT * FROM known_hosts WHERE host = :host AND port = :port")
     suspend fun find(host: String, port: Int): List<KnownHostEntity>
+
+    @Query("SELECT * FROM known_hosts ORDER BY host, port, type")
+    suspend fun all(): List<KnownHostEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: KnownHostEntity)

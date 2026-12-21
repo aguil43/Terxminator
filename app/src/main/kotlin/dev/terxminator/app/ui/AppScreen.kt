@@ -94,6 +94,7 @@ fun AppScreen(model: AppViewModel = viewModel()) {
     model.profileForm?.let { form -> ProfileEditor(form, model, onClose = model::closeProfileForm) }
     model.keysForm?.let { form -> KeysDialog(form, model, onClose = model::closeKeys) }
     UploadConflictDialog(model)
+    BackupDialogs(model)
     model.pendingPaste?.let { PasteDialog(it, onPaste = model::confirmPaste, onCancel = model::cancelPaste) }
     if (showLog) DiagnosticsDialog(onClose = { showLog = false })
     message?.let {

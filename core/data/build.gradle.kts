@@ -19,6 +19,7 @@ dependencies {
     api(project(":core:ssh"))
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
+    implementation(libs.bouncycastle.prov) // scrypt de las copias de seguridad
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)

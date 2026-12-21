@@ -20,7 +20,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import dev.terxminator.app.AppViewModel
+import dev.terxminator.app.OpenBackup
+import dev.terxminator.app.SaveBackup
+import java.time.LocalDate
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.ssh.SshProfile
 
@@ -77,9 +81,24 @@ fun Sidebar(
             items(transfers, key = { "t${it.id}" }) { TransferRow(it, model) }
         }
         item {
+            Header("Copia de seguridad") { }
+            BackupRow(model)
+        }
+        item {
             Header("Teclado") { }
             KeyboardSwitch(model.avoidScreenKeyboard, model::changeAvoidScreenKeyboard)
         }
+    }
+}
+
+/** Exportar e importar perfiles, llaves, hosts conocidos y la carpeta personal. */
+@Composable
+private fun BackupRow(model: AppViewModel) {
+    val save = rememberLauncherForActivityResult(SaveBackup()) { uri -> if (uri != null) model.exportTo(uri) }
+    val open = rememberLauncherForActivityResult(OpenBackup()) { uri -> if (uri != null) model.importFrom(uri) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        TextButton(onClick = { save.launch("terxminator-${LocalDate.now()}.terxbackup") }) { Text("Exportar") }
+        TextButton(onClick = { open.launch(arrayOf("*/*")) }) { Text("Importar") }
     }
 }
 

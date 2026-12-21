@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.terxminator.app.ui.KeysForm
 import dev.terxminator.app.ui.ProfileForm
+import dev.terxminator.data.ImportMode
 import dev.terxminator.data.StoredKey
 import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.PastePlan
@@ -27,6 +29,8 @@ import dev.terxminator.ssh.SshProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +40,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.connectbot.terminal.SelectionController
+import java.io.File
 import java.io.IOException
+
+/** Pasos de exportar o importar una copia de seguridad. */
+sealed interface BackupStep {
+    /** Se eligió dónde guardarla; falta la contraseña. */
+    data class AskExport(val uri: Uri) : BackupStep
+
+    data class AskImport(val uri: Uri) : BackupStep
+
+    data class Running(val label: String) : BackupStep
+}
 
 /** Varias líneas que se ejecutarían una a una: se pegan solo si el usuario lo confirma. */
 data class PendingPaste(val sessionId: Long, val text: String, val lines: Int)
@@ -214,6 +229,111 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelPaste() { pendingPaste = null }
 
+    // --- Copia de seguridad ---------------------------------------------------------------------
+
+    var backup by mutableStateOf<BackupStep?>(null)
+        private set
+
+    /** Bytes de archivos procesados por la copia en curso. */
+    private val _backupBytes = MutableStateFlow(0L)
+    val backupBytes: StateFlow<Long> = _backupBytes.asStateFlow()
+
+    private var backupJob: Job? = null
+
+    fun exportTo(uri: Uri) {
+        // El selector no debería ofrecerla (SaveBackup), pero no todos respetan EXTRA_EXCLUDE_SELF.
+        if (uri.authority == HomeDocumentsProvider.authority(app)) {
+            deleteDocument(uri)
+            _message.value = "La copia no puede guardarse dentro de la carpeta personal, que va en ella. Elige otra carpeta"
+            return
+        }
+        backup = BackupStep.AskExport(uri)
+    }
+
+    fun importFrom(uri: Uri) { backup = BackupStep.AskImport(uri) }
+
+    fun startExport(uri: Uri, password: CharArray) = runBackup("Exportando", onCancel = { deleteDocument(uri) }) {
+        try {
+            val report = withContext(Dispatchers.IO) {
+                (resolver.openOutputStream(uri, "wt") ?: throw IOException("No se pudo crear el archivo")).use { out ->
+                    app.data.backup.export(out, password, homeDirectory(app), ::backupProgress)
+                }
+            }
+            _message.value = "Copia guardada: ${count(report.profiles, "perfil", "perfiles")}, " +
+                "${count(report.keys, "llave", "llaves")}, ${count(report.hosts, "host conocido", "hosts conocidos")} " +
+                "y ${count(report.files, "archivo", "archivos")} de ~ (${megabytes(report.bytes)}).\n\n" +
+                "Sin la contraseña no se puede abrir: guárdala bien."
+        } catch (e: Exception) {
+            deleteDocument(uri) // una copia a medias no sirve y podría confundirse con una buena
+            throw e
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+
+    fun startImport(uri: Uri, password: CharArray, mode: ImportMode) = runBackup("Importando") {
+        try {
+            val report = withContext(Dispatchers.IO) {
+                (resolver.openInputStream(uri) ?: throw IOException("No se pudo abrir el archivo")).use { input ->
+                    app.data.backup.import(input, password, homeDirectory(app), File(app.filesDir, "restaurando"), mode, ::backupProgress)
+                }
+            }
+            val profiles = buildList {
+                if (report.profilesAdded > 0) add(count(report.profilesAdded, "perfil nuevo", "perfiles nuevos"))
+                if (report.profilesReplaced > 0) add(count(report.profilesReplaced, "reemplazado", "reemplazados"))
+                if (report.profilesSkipped > 0) add(count(report.profilesSkipped, "conservado", "conservados"))
+            }.ifEmpty { listOf("ningún perfil") }
+            val renamed = if (report.renamed > 0) {
+                "\n\n${count(report.renamed, "elemento de ~ ya existía y se guardó", "elementos de ~ ya existían y se guardaron")} con otro nombre, p. ej. «nombre (1)»."
+            } else {
+                ""
+            }
+            _message.value = "Importado: ${profiles.joinToString()}; ${count(report.keysAdded, "llave nueva", "llaves nuevas")}, " +
+                "${count(report.hostsAdded, "host conocido nuevo", "hosts conocidos nuevos")} y " +
+                "${count(report.files, "archivo", "archivos")} de ~ (${megabytes(report.bytes)}).$renamed"
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+
+    fun cancelBackupStep() {
+        // El selector ya creó el archivo, vacío: no debe quedar como si fuera una copia.
+        (backup as? BackupStep.AskExport)?.let { viewModelScope.launch(Dispatchers.IO) { deleteDocument(it.uri) } }
+        backup = null
+    }
+
+    fun cancelRunningBackup() {
+        backupJob?.cancel()
+    }
+
+    private fun runBackup(label: String, onCancel: () -> Unit = {}, block: suspend () -> Unit) {
+        if (backupJob?.isActive == true) return
+        _backupBytes.value = 0
+        backup = BackupStep.Running(label)
+        backupJob = viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) { onCancel() }
+                throw e
+            } catch (e: Exception) {
+                _message.value = e.message ?: e.javaClass.simpleName
+            } finally {
+                backup = null
+            }
+        }
+    }
+
+    /** Lo llama la copia desde su hilo; cancelar el trabajo la detiene en el siguiente bloque. */
+    private fun backupProgress(bytes: Long) {
+        backupJob?.ensureActive()
+        _backupBytes.value = bytes
+    }
+
+    private fun deleteDocument(uri: Uri) {
+        runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+    }
+
     // --- Formulario de perfil -------------------------------------------------------------
 
     /** Sobrevive al giro de la pantalla con lo escrito, contraseñas incluidas, solo en memoria. */
@@ -369,3 +489,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         const val AVOID_SCREEN_KEYBOARD = "avoid_screen_keyboard"
     }
 }
+
+private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
+
+internal fun megabytes(bytes: Long): String = "%.1f MB".format(java.util.Locale("es"), bytes / 1_000_000.0)

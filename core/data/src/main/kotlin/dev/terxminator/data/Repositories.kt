@@ -21,14 +21,16 @@ import java.nio.CharBuffer
 data class StoredKey(val id: Long, val label: String, val hasPassphrase: Boolean)
 
 /** Punto de entrada del módulo: oculta Room y el cifrado al resto de la app. */
-class DataStore(context: Context) {
-    private val db =
-        Room.databaseBuilder(context.applicationContext, TerxDatabase::class.java, "terxminator.db").build()
-    private val cipher = SecretCipher()
+class DataStore internal constructor(db: TerxDatabase, cipher: SecretCipher) {
+    constructor(context: Context) : this(
+        Room.databaseBuilder(context.applicationContext, TerxDatabase::class.java, "terxminator.db").build(),
+        SecretCipher(),
+    )
 
     val profiles = ProfileRepository(db.profiles(), db.keys(), cipher)
     val keys = KeyRepository(db.keys(), cipher)
     val hostKeys: HostKeyStore = RoomHostKeyStore(db.knownHosts())
+    val backup = BackupRepository(db, cipher)
 }
 
 class ProfileRepository internal constructor(
