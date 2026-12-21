@@ -4,7 +4,7 @@ Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proy
 
 ## Estado actual
 
-**Versión 1.3.0: Fase 4 (terminal local y sus archivos), pendiente de aprobación.**
+**Versión 1.3.0: Fase 4 (terminal local y sus archivos) concluida y aprobada el 21 de diciembre de 2026.**
 La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0; la Fase 2 (ventanas y
 uso con Neovim remoto), el 18 de diciembre como 1.1.0, y la Fase 3 (archivos, llaves y teclado en pantalla),
 el 20 de diciembre como 1.2.0. Todo se prueba en una tablet
