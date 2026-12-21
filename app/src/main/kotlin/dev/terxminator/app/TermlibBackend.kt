@@ -3,6 +3,7 @@ package dev.terxminator.app
 import dev.terxminator.session.DeadAccentFilter
 import dev.terxminator.session.TerminalBackend
 import dev.terxminator.session.TerminalModes
+import dev.terxminator.session.TerminalRequest
 import dev.terxminator.session.mouseWheel
 import dev.terxminator.app.ui.ScrollTarget
 import dev.terxminator.ssh.TermSize
@@ -14,6 +15,7 @@ import org.connectbot.terminal.VTermKey
 class TermlibBackend(
     private val onInput: (ByteArray) -> Unit,
     onResize: (TermSize) -> Unit,
+    onRequest: (TermlibBackend, TerminalRequest) -> Unit = { _, _ -> },
 ) : TerminalBackend {
     private val accents = DeadAccentFilter(onInput)
 
@@ -26,7 +28,10 @@ class TermlibBackend(
     )
 
     /** Lo que termlib no atiende: pantalla alterna y ratón, para desplazarse en Claude Code o Neovim. */
-    val modes = TerminalModes()
+    val modes = TerminalModes { onRequest(this, it) }
+
+    /** Respuesta a una petición del programa (ver [TerminalRequest]): directa, no es texto del teclado. */
+    fun respond(data: ByteArray) = onInput(data)
 
     override fun feed(data: ByteArray) {
         modes.accept(data)

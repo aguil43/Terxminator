@@ -31,12 +31,14 @@ import kotlinx.coroutines.launch
 class TerxApp : Application() {
     val data by lazy { DataStore(this) }
 
-    val sessions by lazy {
+    val sessions: SessionManager by lazy {
         SessionManager(
-            backendFactory = ::TermlibBackend,
+            backendFactory = { onInput, onResize -> TermlibBackend(onInput, onResize, terminalRequests::handle) },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         )
     }
+
+    private val terminalRequests by lazy { TerminalRequests(this) { sessions.sessions.value } }
 
     /** Siguen aunque se cierre la pantalla; se cancelan al cerrar su sesión. */
     val transfers by lazy { TransferManager(CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
@@ -64,14 +66,6 @@ class TerxApp : Application() {
             NetworkLogger("Red predeterminada") { sessions.onNetworkAvailable() },
         )
         registerActivityLifecycleCallbacks(visibility)
-        // La primera vez tras instalar o actualizar tarda unos segundos: que no los espere la primera shell.
-        scope.launch(Dispatchers.IO) {
-            try {
-                nvimRuntime.install()
-            } catch (e: IOException) {
-                Diagnostics.log("No se pudo extraer el runtime de Neovim: ${e.message}")
-            }
-        }
         scope.launch {
             var open = emptySet<Long>()
             sessions.sessions.collect { list ->
@@ -140,6 +134,20 @@ class TerxApp : Application() {
             NativePty.start(command, size)
         }
         return open(LocalTransport.factory(launcher, localShell(paths, System.getenv()), HomeFiles(home)))
+    }
+
+    /**
+     * Extrae el runtime de Neovim en segundo plano si hace falta. La primera vez tras instalar o actualizar
+     * tarda unos segundos: que no los espere la primera shell. Lo llama la pantalla al abrirse.
+     */
+    fun prepareNvimRuntime() {
+        scope.launch(Dispatchers.IO) {
+            try {
+                nvimRuntime.install()
+            } catch (e: IOException) {
+                Diagnostics.log("No se pudo extraer el runtime de Neovim: ${e.message}")
+            }
+        }
     }
 
     private val nvimRuntime by lazy {

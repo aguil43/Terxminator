@@ -83,6 +83,11 @@ private class NativePtyProcess(private val pid: Int, private val master: Int, pr
             closing = true
         }
         descriptors.read { PtyCalls.wake(wake) } // suelta las lecturas y escrituras en espera
+        // Antes de que muera la shell: después, sus descendientes pasan a init y ya no se sabe de quién eran.
+        // Los de otra sesión (el :terminal de Neovim usa setsid) no reciben el SIGHUP del terminal.
+        // Solo si la shell no se ha recogido: después, su pid podría ser de otro.
+        val tree = synchronized(reaping) { if (exited.count > 0) descendants(pid, Proc.snapshot()) else emptyList() }
+        tree.forEach { it.signal(SIGHUP) }
         signalShell(SIGHUP)
         descriptors.write {
             released = true
@@ -94,6 +99,7 @@ private class NativePtyProcess(private val pid: Int, private val master: Int, pr
             signalShell(SIGKILL)
             // Sin ventana no hay forma de verlos ni de pararlos: gastarían batería sin que se note.
             survivors().forEach { PtyCalls.signal(it, SIGKILL) }
+            tree.forEach { it.signal(SIGKILL) }
         }
     }
 
@@ -103,15 +109,7 @@ private class NativePtyProcess(private val pid: Int, private val master: Int, pr
     }
 
     /** Procesos que siguen en la sesión de esta shell; su identificador es el pid con el que nació. */
-    private fun survivors(): List<Int> = File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }.filter {
-        val stat = try {
-            File("/proc/$it/stat").readText()
-        } catch (_: IOException) {
-            return@filter false // terminó, o es de otra app
-        }
-        // «pid (nombre) estado ppid pgrp session …»; el nombre puede llevar espacios y paréntesis.
-        stat.substringAfterLast(')').trim().split(' ').getOrNull(3) == pid.toString()
-    }
+    private fun survivors(): List<Int> = Proc.snapshot().filter { it.session == pid }.map { it.pid }
 
     private companion object {
         const val SIGHUP = 1
@@ -119,6 +117,52 @@ private class NativePtyProcess(private val pid: Int, private val master: Int, pr
         const val GRACE_MS = 2_000L
         const val MAX_OUTPUT_AFTER_EXIT = 256 * 1024
     }
+}
+
+/** Un proceso según /proc/<pid>/stat. [start] (en ticks desde el arranque) distingue un pid reutilizado. */
+internal data class Proc(val pid: Int, val ppid: Int, val session: Int, val start: Long) {
+    /** Solo si sigue siendo el mismo proceso. */
+    fun signal(number: Int) {
+        if (read(pid)?.start == start) PtyCalls.signal(pid, number)
+    }
+
+    companion object {
+        /** Los procesos que esta app puede ver: los suyos. */
+        fun snapshot(): List<Proc> = File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull()?.let(::read) }
+
+        fun read(pid: Int): Proc? = try {
+            parse(pid, File("/proc/$pid/stat").readText())
+        } catch (_: IOException) {
+            null // terminó, o es de otra app
+        }
+
+        /** «pid (nombre) estado ppid pgrp session … starttime(22) …»; el nombre puede llevar espacios y paréntesis. */
+        fun parse(pid: Int, stat: String): Proc? {
+            val fields = stat.substringAfterLast(')').trim().split(' ')
+            return Proc(
+                pid = pid,
+                ppid = fields.getOrNull(1)?.toIntOrNull() ?: return null,
+                session = fields.getOrNull(3)?.toIntOrNull() ?: return null,
+                start = fields.getOrNull(19)?.toLongOrNull() ?: return null,
+            )
+        }
+    }
+}
+
+/** Hijos, nietos… de [root] (sin él), según [procs]. */
+internal fun descendants(root: Int, procs: List<Proc>): List<Proc> {
+    val children = procs.groupBy { it.ppid }
+    val found = mutableListOf<Proc>()
+    val pending = ArrayDeque(listOf(root))
+    while (pending.isNotEmpty()) {
+        children[pending.removeFirst()].orEmpty().forEach {
+            if (it.pid != root && found.none { f -> f.pid == it.pid }) {
+                found += it
+                pending += it.pid
+            }
+        }
+    }
+    return found
 }
 
 /** Funciones de pty.c. */

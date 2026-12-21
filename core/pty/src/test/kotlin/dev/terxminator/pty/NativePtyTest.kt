@@ -162,6 +162,20 @@ class NativePtyTest {
         assertEquals(0, process.waitFor())
     }
 
+    /** Como el :terminal de Neovim: un nieto en su propia sesión (setsid), que además ignora SIGHUP. */
+    @Test
+    fun closingAlsoEndsDescendantsInAnotherSession() {
+        val script = File.createTempFile("nieto", ".sh").apply {
+            deleteOnExit()
+            writeText("setsid sh -c 'trap \"\" HUP TERM; exec sleep 60' &\necho nieto=\$!=\nwait\n")
+        }
+        val process = sh("sh ${script.path}; while :; do sleep 1; done")
+        val grandchild = process.readUntil("=\r\n").substringAfter("nieto=").substringBefore('=')
+        assertTrue(alive(grandchild))
+        process.close()
+        awaitDeath(grandchild)
+    }
+
     @Test
     fun closingUnblocksReadsAndWritesAndLeavesNoProcesses() {
         val process = sh("trap '' HUP TERM; stty raw -echo; setsid sleep 0; nohup sleep 60 >/dev/null & echo pid=$!=$$=; while :; do sleep 1; done")

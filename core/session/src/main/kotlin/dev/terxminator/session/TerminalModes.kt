@@ -1,5 +1,7 @@
 package dev.terxminator.session
 
+import java.util.Base64
+
 /**
  * Modos que el programa pide al terminal y que el emulador (termlib) no atiende: el ratón. Lee la misma
  * salida que el emulador, sin modificarla, y sigue la pantalla alterna para saber si hay historial.
@@ -7,9 +9,12 @@ package dev.terxminator.session
  * Claude Code, Neovim o tmux activan la pantalla alterna (sin historial) y piden eventos de ratón para
  * desplazarse; sin ellos, deslizar en el terminal no haría nada.
  *
+ * Tampoco atiende el portapapeles (OSC 52) ni las preguntas por capacidades (XTGETTCAP): llegan a
+ * [onRequest], desde el hilo de [accept].
+ *
  * [accept] se llama desde un único hilo (el que lee la salida); los modos se leen desde cualquiera.
  */
-class TerminalModes {
+class TerminalModes(private val onRequest: (TerminalRequest) -> Unit = {}) {
     /** Pantalla alterna (modos 47, 1047, 1049): no tiene historial que desplazar. */
     @Volatile var alternateScreen = false
         private set
@@ -35,6 +40,10 @@ class TerminalModes {
     private var state = State.GROUND
     private val params = StringBuilder()
 
+    /** Contenido de una OSC o DCS. Si pasa de [MAX_STRING], se descarta la secuencia entera. */
+    private val string = StringBuilder()
+    private var overflow = false
+
     fun accept(data: ByteArray) {
         for (byte in data) step(byte.toInt() and 0xFF)
     }
@@ -44,9 +53,24 @@ class TerminalModes {
             State.GROUND -> if (b == ESC) state = State.ESCAPE
             State.ESCAPE -> state = when (b) {
                 '['.code -> State.CSI.also { params.setLength(0) }
+                ']'.code -> State.OSC.also { startString() }
+                'P'.code -> State.DCS.also { startString() }
                 'c'.code -> State.GROUND.also { reset() } // RIS: reinicio completo
                 ESC -> State.ESCAPE
                 else -> State.GROUND
+            }
+            State.OSC, State.DCS -> when (b) {
+                BEL -> if (state == State.OSC) finishString() else append(b) // xterm acepta BEL al final de una OSC
+                ESC -> state = if (state == State.OSC) State.OSC_ESC else State.DCS_ESC
+                CAN, SUB -> state = State.GROUND // cancelada
+                else -> append(b)
+            }
+            State.OSC_ESC, State.DCS_ESC -> if (b == '\\'.code) {
+                state = if (state == State.OSC_ESC) State.OSC else State.DCS
+                finishString()
+            } else {
+                state = State.ESCAPE // secuencia cortada: empieza otra
+                step(b)
             }
             State.CSI -> when (b) {
                 in 0x40..0x7E -> {
@@ -93,15 +117,100 @@ class TerminalModes {
         }
     }
 
-    private enum class State { GROUND, ESCAPE, CSI }
+    private fun startString() {
+        string.setLength(0)
+        overflow = false
+    }
+
+    /** Los bytes tal cual (como Latin-1): lo que interesa es ASCII, y el base64 no lleva otra cosa. */
+    private fun append(b: Int) {
+        if (string.length < MAX_STRING) string.append(b.toChar()) else overflow = true
+    }
+
+    private fun finishString() {
+        val osc = state == State.OSC
+        state = State.GROUND
+        if (overflow) return
+        val text = string.toString()
+        val request = if (osc) clipboardRequest(text) else capabilityRequest(text)
+        request?.let(onRequest)
+    }
+
+    /** `52;<selección>;<base64 o ?>`. */
+    private fun clipboardRequest(text: String): TerminalRequest? {
+        if (!text.startsWith("52;")) return null
+        val selection = text.substring(3).substringBefore(';', missingDelimiterValue = "")
+        val data = text.substring(3).substringAfter(';', missingDelimiterValue = "")
+        if (data == "?") return TerminalRequest.ReadClipboard(selection)
+        val bytes = try {
+            Base64.getDecoder().decode(data.filterNot { it.isWhitespace() }) // algunos programas lo parten en líneas
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return TerminalRequest.WriteClipboard(selection, bytes.toString(Charsets.UTF_8))
+    }
+
+    /** `+q<nombre en hex>;<nombre en hex>…`. */
+    private fun capabilityRequest(text: String): TerminalRequest? {
+        if (!text.startsWith("+q")) return null
+        val names = text.substring(2).split(';').map { fromHex(it) ?: return null }
+        return TerminalRequest.Capabilities(names)
+    }
+
+    private enum class State { GROUND, ESCAPE, CSI, OSC, OSC_ESC, DCS, DCS_ESC }
 
     private companion object {
         const val ESC = 0x1B
+        const val BEL = 0x07
+        const val CAN = 0x18
+        const val SUB = 0x1A
         const val MAX_PARAMS = 64
+
+        /** Unos 6 MB de texto en base64: copiar un archivo grande en Neovim. */
+        const val MAX_STRING = 8 * 1024 * 1024
     }
 }
 
 enum class MouseEncoding { X10, URXVT, SGR }
+
+/** Lo que un programa pide al terminal y que la app tiene que atender. */
+sealed interface TerminalRequest {
+    /** OSC 52: copiar [text]. [selection] es la de X11 («c», «p»…); en Android solo hay un portapapeles. */
+    data class WriteClipboard(val selection: String, val text: String) : TerminalRequest
+
+    /** OSC 52 con `?`: quiere leer el portapapeles; se contesta con [clipboardReply]. */
+    data class ReadClipboard(val selection: String) : TerminalRequest
+
+    /** XTGETTCAP: se contesta con [capabilityReply]. */
+    data class Capabilities(val names: List<String>) : TerminalRequest
+}
+
+/**
+ * Capacidades que la app añade a las de libvterm. `Ms` (copiar con OSC 52) es la que mira Neovim para usar
+ * el portapapeles; el valor es el de xterm.
+ */
+private val CAPABILITIES = mapOf("Ms" to "\u001b]52;%p1%s;%p2%s\u0007")
+
+/** Respuesta a XTGETTCAP: el valor si la capacidad es conocida, o que no lo es. */
+fun capabilityReply(name: String): ByteArray {
+    val value = CAPABILITIES[name]
+    val reply = if (value != null) "1+r${toHex(name)}=${toHex(value)}" else "0+r${toHex(name)}"
+    return "\u001bP$reply\u001b\\".toByteArray()
+}
+
+/** Respuesta a una lectura del portapapeles (OSC 52); vacía si no se permite leerlo. */
+fun clipboardReply(selection: String, text: String?): ByteArray =
+    "\u001b]52;$selection;${Base64.getEncoder().encodeToString(text.orEmpty().toByteArray())}\u001b\\".toByteArray()
+
+private fun toHex(text: String) = text.toByteArray().joinToString("") { "%02X".format(it) }
+
+private fun fromHex(hex: String): String? {
+    if (hex.length % 2 != 0) return null
+    val bytes = ByteArray(hex.length / 2) { i ->
+        hex.substring(2 * i, 2 * i + 2).toIntOrNull(16)?.toByte() ?: return null
+    }
+    return bytes.toString(Charsets.UTF_8)
+}
 
 /**
  * Un paso de la rueda del ratón en la celda [col], [row] (desde 1), como lo espera el programa.

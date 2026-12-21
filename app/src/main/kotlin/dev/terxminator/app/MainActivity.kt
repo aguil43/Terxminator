@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
             handleKey(it).also { shortcut -> if (!shortcut) imeEchoes.onPhysicalKey(it) }
         }
         setContentView(root.apply { addView(content) })
+        (application as TerxApp).prepareNvimRuntime()
         lifecycleScope.launch {
             (application as TerxApp).sessions.sessions.first { it.isNotEmpty() }
             askToRunInBackground()
