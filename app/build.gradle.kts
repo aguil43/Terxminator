@@ -1,7 +1,19 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+/**
+ * Llave de firma de release, fuera del repositorio: por defecto ~/.config/terxminator/keystore.properties,
+ * o la ruta de la propiedad terxminator.signing. Sin ella, el APK de release sale sin firmar (así en la CI).
+ */
+val signing: Properties? = providers.gradleProperty("terxminator.signing")
+    .orElse(System.getProperty("user.home") + "/.config/terxminator/keystore.properties")
+    .map { file(it) }.get()
+    .takeIf { it.isFile }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
 
 android {
     namespace = "dev.terxminator.app"
@@ -12,8 +24,28 @@ android {
         // Con targetSdk 37 conectar a hosts de la LAN exige el permiso ACCESS_LOCAL_NETWORK:
         // subirlo implica pedir ese permiso en tiempo de ejecución.
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.3.1"
+        // Solo la arquitectura de la tablet (y de casi todas las actuales): el APK pesa mucho menos.
+        ndk { abiFilters += "arm64-v8a" }
+    }
+    signingConfigs {
+        if (signing != null) {
+            create("release") {
+                storeFile = file(signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     buildFeatures { compose = true }
     testOptions.unitTests.isIncludeAndroidResources = true

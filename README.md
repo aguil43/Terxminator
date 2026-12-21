@@ -1,11 +1,16 @@
 # Terxminator
 
+[![CI](https://github.com/aguil43/Terxminator/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/aguil43/Terxminator/actions/workflows/ci.yml)
+
 Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proyecto se desarrolla por fases.
 
 ## Estado actual
 
-**Versión 1.3.0: Fase 4 (terminal local y sus archivos) concluida y aprobada el 21 de diciembre de 2026.**
-La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0; la Fase 2 (ventanas y
+**Versión 1.3.1: arreglos previos a la Fase 5 (21 de diciembre de 2026).** Desplazarse en
+programas a pantalla completa (Claude Code, Neovim, `less`), copiar y pegar, copia de seguridad cifrada,
+firma propia con APK de release, integración continua y tests de la interfaz.
+
+La Fase 4 (terminal local y sus archivos) se aprobó el 21 de diciembre de 2026 como versión 1.3.0. La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0; la Fase 2 (ventanas y
 uso con Neovim remoto), el 18 de diciembre como 1.1.0, y la Fase 3 (archivos, llaves y teclado en pantalla),
 el 20 de diciembre como 1.2.0. Todo se prueba en una tablet
 real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servidor SSH embebido.
@@ -30,7 +35,12 @@ real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servido
 | Shell local de Android en el mosaico, con la misma entrada que SSH | Confirmada en la tablet |
 | Importar y exportar archivos de la carpeta personal | Confirmado en la tablet |
 | Carpeta personal en el selector de archivos de Android | Implementado; probado con tests de Robolectric |
-| Icono de la app | Implementado |
+| Icono de la app | Confirmado en la tablet |
+| Deslizar en programas a pantalla completa (Claude Code, Neovim, `less`) | Confirmado en la tablet |
+| Copiar y pegar (barra, menú de selección, `Ctrl+Shift+C`/`V`) | Confirmado en la tablet |
+| Copia de seguridad cifrada: exportar e importar perfiles, llaves, hosts y `~` | Confirmada en la tablet |
+| Firma propia y APK de release | Implementado; pendiente de instalar en la tablet |
+| Integración continua (GitHub Actions) | Tests, lint y compilación en cada push |
 | Neovim local y gestor de paquetes | Fase 5 |
 
 ## Uso
@@ -57,6 +67,34 @@ teclado y atajos que SSH. Lee `~/.profile` al empezar y `~/.mkshrc` en cada shel
 Al cerrar la ventana, o al salir de la shell, terminan también los procesos que dejó en segundo plano,
 incluidos los lanzados con `nohup`.
 
+### Desplazarse
+
+En la pantalla normal de la shell, deslizar en vertical recorre el historial del terminal. Los programas a
+pantalla completa no tienen historial: si piden el ratón (Claude Code, Neovim con `mouse=a`, tmux con ratón),
+deslizar envía la rueda, un paso por cada 3 filas; si no (`less`, `man`), envía flechas. Al soltar deprisa
+sigue por inercia. Tocar, la pulsación larga (seleccionar) y el pellizco (zoom) no cambian.
+
+### Copiar y pegar
+
+- **Copiar:** pulsación larga para seleccionar y «Copiar», o `Ctrl` + `Shift` + `C` con algo seleccionado.
+- **Pegar:** la tecla «Pegar» de la barra inferior, `Ctrl` + `Shift` + `V`, «⋯» → «Pegar» en el menú de una
+  selección, o el pegado del teclado en pantalla. `Ctrl` + `V` sigue llegando a los programas (bloque
+  visual en Neovim).
+
+Lo pegado llega como pegado protegido (*bracketed paste*) a los programas que lo piden, como bash, Neovim o
+Claude Code: varias líneas no se ejecutan una a una. Donde no lo hay, como la shell local, pegar varias
+líneas pide confirmación. El texto pegado se limpia de caracteres de control.
+
+### Copia de seguridad
+
+En `☰` → «Copia de seguridad», «Exportar» guarda en un archivo `.terxbackup` los perfiles con sus
+contraseñas, las llaves con sus passphrases, los hosts conocidos y toda `~`, cifrados con una contraseña de
+al menos 8 caracteres. Sin ella no se puede abrir. La copia no se puede guardar dentro de `~`.
+
+«Importar» comprueba el archivo entero antes de cambiar nada. Si un perfil ya existe, se reemplaza o se
+conserva, según se elija; las llaves no se duplican y los archivos de `~` nunca se sobrescriben (se guardan
+como «nombre (1)»). Es la forma de conservar los datos al desinstalar o al cambiar de tablet.
+
 ### Barra de teclas
 
 `Ctrl` y `Alt` valen para la siguiente tecla; con una pulsación larga quedan fijos hasta volver a tocarlos.
@@ -75,6 +113,8 @@ inferior lo abre y lo cierra. Se puede volver al comportamiento de siempre en `�
 | `Ctrl` + `Shift` + `W` | Cerrar la ventana enfocada, sin confirmación |
 | `Ctrl` + `Shift` + `Tab` o `L` | Rotar la disposición: mosaico, mosaico girado, maximizada |
 | `Ctrl` + `Shift` + flechas | Cambiar de ventana |
+| `Ctrl` + `Shift` + `C` | Copiar la selección del terminal |
+| `Ctrl` + `Shift` + `V` | Pegar en el terminal |
 
 ### Archivos
 
@@ -103,8 +143,9 @@ guardada en la app, no al archivo original ni al servidor.
 | Android mínimo | 9 (API 28) |
 | `targetSdk` / `compileSdk` | 36 / 37.1 |
 | Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
-| Código nativo | C por JNI (ndk-build), NDK 28.2.13676358; arm64-v8a, armeabi-v7a, x86 y x86_64 |
-| Identificador | `dev.terxminator.app`, versión 1.3.0 |
+| Código nativo | C por JNI (ndk-build), NDK 28.2.13676358; solo arm64-v8a |
+| Identificador | `dev.terxminator.app`, versión 1.3.1 (`versionCode` 5) |
+| Publicación | APK de release reducido con R8 (unos 12 MB), firmado con la llave propia |
 
 ### Librerías principales
 
@@ -119,7 +160,8 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 | `kotlinx-coroutines` | 1.11.0 | Concurrencia y estado |
 | `androidx.documentfile` | 1.1.0 | Acceso a archivos con el selector del sistema |
 | `org.apache.sshd` (MINA) | 2.20.1 | Servidor SSH embebido, solo en tests |
-| `org.robolectric` | 4.18.1 | Tests de `core/data` y `app` sin dispositivo |
+| `org.robolectric` | 4.18.1 | Tests de `core/data` y `app`, incluida la interfaz, sin dispositivo |
+| `androidx.compose.ui:ui-test` | BOM | Tests de la interfaz con Compose, solo en tests |
 
 ## Arquitectura
 
@@ -153,6 +195,9 @@ Clases por las que empezar a leer:
 - `Workspace`: disposición de las ventanas, sin dependencias de la interfaz. La dibuja `WindowHost`.
 - `TransferManager`: cola de transferencias SFTP, independiente de la pantalla.
 - `TermlibBackend`: adaptador que conecta la sesión con termlib.
+- `TerminalModes`: sigue en la salida la pantalla alterna, el ratón y el pegado protegido, que termlib no
+  atiende. Lo usan `programScroll` (deslizar) y el pegado.
+- `BackupRepository` y `BackupFile`: la copia de seguridad y su formato cifrado.
 
 Las sesiones, las ventanas y las transferencias pertenecen al proceso (`TerxApp`), no a la pantalla. Al girar la tablet se recrea la
 interfaz, pero la conexión y el contenido del terminal siguen vivos. `SessionService` mantiene la app en
@@ -172,7 +217,8 @@ primer plano mientras haya sesiones abiertas.
 
 - **Claves de host:** la primera conexión pide confirmar la huella SHA-256. Si la clave cambia, se bloquea.
 - **Secretos:** contraseñas, llaves y passphrases se cifran con AES-GCM y una clave de Android Keystore.
-  No se incluyen en copias de seguridad.
+  No van en la copia de seguridad de Android; solo en la propia de la app, cifrada con la contraseña del
+  usuario (versión 1.3.1).
 - **Reconexión:** tras un corte de red se reintenta sin límite, con esperas de 1 a 30 segundos, hasta que
   vuelva la red o se cierre la sesión. Al volver una red física se reintenta al momento, también con VPN. Un
   fallo en la primera conexión, de autenticación o de clave de host no se reintenta.
@@ -229,6 +275,22 @@ primer plano mientras haya sesiones abiertas.
 - **`˜` y `ˆ`:** algunos teclados, como el de Huawei, escriben estos caracteres en lugar de `~` y `^`, que
   la shell sí entiende. Se cambian al enviarlos, también por SSH.
 
+### Decisiones de la versión 1.3.1
+
+- **Deslizar sin historial:** termlib no envía eventos de ratón. La app lee los modos que pide el programa
+  (pantalla alterna 1049, ratón 1000/1002/1003, codificación SGR 1006) y reclama el gesto antes que termlib solo
+  en esos casos, como hacen xterm o Termux. Se descubrió con Claude Code, que usa los dos.
+- **Pegar con `Ctrl+Shift+V`:** `Ctrl+V` es de los programas, como en los terminales de Linux.
+- **Copia de seguridad:** scrypt (N = 2^15, r = 8, p = 1) y AES-256-GCM por bloques de 64 KB, numerados y
+  con marca de último bloque, sobre un ZIP. Detecta contraseña equivocada, archivos cortados, alterados o
+  reordenados. Al importar, `~` se descomprime aparte y los datos se aplican en una transacción solo tras
+  comprobar el archivo entero.
+- **Firma propia:** la llave de release vive fuera del repositorio (`~/.config/terxminator/`). Cambiar de
+  llave obliga a desinstalar una vez la 1.3.0; los datos se pasan con la copia de seguridad.
+- **Solo arm64-v8a:** la arquitectura de la tablet y de casi todas las actuales; prepara Neovim local.
+- **R8:** se conservan enteras termlib (JNI), BouncyCastle y sshj (reflexión), y `PtyCalls` (JNI).
+- **Integración continua solo de comprobación:** la llave nunca sale del equipo de desarrollo.
+
 ### Segundo plano en Huawei
 
 Comprobado en una HUAWEI SLG-W09 con Android 12: el sistema congela la app unos 2 segundos después de
@@ -254,7 +316,9 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
   Neovim local, en la Fase 5, necesitará otra solución.
 - La shell local solo trae las órdenes de Android (toybox): no hay `vi`, y Android limita a 32 los procesos
   hijos de la app. `/sdcard` no se ve desde la shell; se usa «Importar» y «Exportar».
-- La app no tiene firma propia: desinstalarla borra los perfiles y `~`. Al instalar encima se conservan.
+- Desinstalar la app borra los perfiles y `~`: antes, exporta una copia de seguridad. Al instalar encima
+  se conservan.
+- Solo se publica para arm64-v8a.
 
 ## Ejecutar el proyecto
 
@@ -271,7 +335,16 @@ Desde la terminal, con `JAVA_HOME` apuntando a un JDK 17 o posterior y `ANDROID_
 ./gradlew test
 ./gradlew :app:assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:installDebug    # con la tablet conectada
+./gradlew :app:assembleRelease # app/build/outputs/apk/release/app-release.apk
 ```
+
+El APK de release se firma con la llave de `~/.config/terxminator/keystore.properties` (o la ruta de la
+propiedad `-Pterxminator.signing=…`), con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`. Sin ese
+archivo sale sin firmar, como en la integración continua. La llave no está en el repositorio: si se pierde,
+las versiones nuevas no se podrán instalar encima de las anteriores.
+
+La integración continua (`.github/workflows/ci.yml`) ejecuta los tests, lint y las dos compilaciones en cada
+push y pull request a `dev` y `main`.
 
 Si falla `:core:data:kspDebugKotlin` con «Number of loaded files in snapshots differs», es la caché incremental
 de KSP: se arregla con `./gradlew :core:data:clean`.

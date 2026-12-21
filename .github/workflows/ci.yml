@@ -1,5 +1,6 @@
 # Comprueba cada cambio en dev y main: tests (incluidos los de la interfaz, con Robolectric), lint y
-# compilación. No firma ni publica nada: las versiones se firman fuera, con la llave propia.
+# compilación, también la de release con R8 (sin firmar). No firma ni publica nada: las versiones se
+# firman fuera, con la llave propia.
 name: CI
 
 on:
@@ -40,7 +41,7 @@ jobs:
 
       # cc (tests de la PTY) y ssh-keygen (tests de llaves) vienen en la imagen.
       - name: Tests, lint y compilación
-        run: ./gradlew test :app:lintDebug :app:assembleDebug
+        run: ./gradlew test :app:lintDebug :app:assembleDebug :app:assembleRelease
 
       - name: Informes
         if: failure()

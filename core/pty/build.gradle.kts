@@ -4,7 +4,10 @@ android {
     namespace = "dev.terxminator.pty"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     ndkVersion = "28.2.13676358"
-    defaultConfig { minSdk = 28 }
+    defaultConfig {
+        minSdk = 28
+        ndk { abiFilters += "arm64-v8a" } // la app solo se publica para arm64
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
