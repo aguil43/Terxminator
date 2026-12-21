@@ -6,7 +6,7 @@ Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proy
 
 ## Estado actual
 
-**Versión 1.3.1: arreglos previos a la Fase 5 (21 de diciembre de 2026).** Desplazarse en
+**Versión 1.3.1: arreglos previos a la Fase 5, aprobados el 21 de diciembre de 2026.** Desplazarse en
 programas a pantalla completa (Claude Code, Neovim, `less`), copiar y pegar, copia de seguridad cifrada,
 firma propia con APK de release, integración continua y tests de la interfaz.
 
@@ -39,7 +39,7 @@ real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servido
 | Deslizar en programas a pantalla completa (Claude Code, Neovim, `less`) | Confirmado en la tablet |
 | Copiar y pegar (barra, menú de selección, `Ctrl+Shift+C`/`V`) | Confirmado en la tablet |
 | Copia de seguridad cifrada: exportar e importar perfiles, llaves, hosts y `~` | Confirmada en la tablet |
-| Firma propia y APK de release | Implementado; pendiente de instalar en la tablet |
+| Firma propia y APK de release | Confirmados en la tablet |
 | Integración continua (GitHub Actions) | Tests, lint y compilación en cada push |
 | Neovim local y gestor de paquetes | Fase 5 |
 
@@ -286,7 +286,7 @@ primer plano mientras haya sesiones abiertas.
   reordenados. Al importar, `~` se descomprime aparte y los datos se aplican en una transacción solo tras
   comprobar el archivo entero.
 - **Firma propia:** la llave de release vive fuera del repositorio (`~/.config/terxminator/`). Cambiar de
-  llave obliga a desinstalar una vez la 1.3.0; los datos se pasan con la copia de seguridad.
+  llave obligó a desinstalar una vez la 1.3.0; los datos se pasaron con la copia de seguridad.
 - **Solo arm64-v8a:** la arquitectura de la tablet y de casi todas las actuales; prepara Neovim local.
 - **R8:** se conservan enteras termlib (JNI), BouncyCastle y sshj (reflexión), y `PtyCalls` (JNI).
 - **Integración continua solo de comprobación:** la llave nunca sale del equipo de desarrollo.
