@@ -9,42 +9,85 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 
 /**
- * El Neovim que va en el APK (tools/nvim/build.sh): que Android pueda cargarlo y que sea el que dice
- * la suma guardada junto al script.
+ * Lo que tools/nvim/build.sh deja para el APK: que Android pueda cargarlo y que sea lo que dicen las sumas
+ * guardadas junto al script.
  */
 class NvimBinaryTest {
-    private val file = File("src/main/jniLibs/arm64-v8a/libnvim.so")
-    private val elf by lazy { Elf(file.readBytes()) }
+    private val jniLibs = File("src/main/jniLibs/arm64-v8a")
+    private val assets = File("src/main/assets/nvim")
+    private val nvim = Elf(File(jniLibs, "libnvim.so").readBytes())
+    private val parsers = jniLibs.listFiles { f -> f.name.startsWith("libts_") }.orEmpty().sortedBy { it.name }
+    private val all = listOf(nvim) + parsers.map { Elf(it.readBytes()) }
+
+    private fun sha256(file: File) =
+        MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
 
     @Test
-    fun isTheBinaryTheBuildScriptProduced() {
-        val expected = File("../tools/nvim/libnvim.so.sha256").readText().substringBefore(' ')
-        val actual = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-        assertEquals(expected, actual)
+    fun everythingIsWhatTheBuildScriptProduced() {
+        val sums = File("../tools/nvim/SHA256SUMS").readLines().filter { it.isNotBlank() }.associate {
+            it.substringAfter("  ") to it.substringBefore("  ")
+        }
+        val shipped = listOf("libnvim.so").map { "app/src/main/jniLibs/arm64-v8a/$it" } +
+            parsers.map { "app/src/main/jniLibs/arm64-v8a/${it.name}" } + "app/src/main/assets/nvim/runtime.zip"
+        assertEquals(shipped.toSet(), sums.keys)
+        sums.forEach { (path, sum) -> assertEquals(path, sum, sha256(File("..", path))) }
     }
 
     @Test
-    fun isAnArm64ExecutableForTheAndroidLinker() {
-        assertEquals(ET_DYN, elf.type) // PIE: Android no ejecuta otra cosa
-        assertEquals(EM_AARCH64, elf.machine)
-        assertEquals("/system/bin/linker64", elf.interpreter)
+    fun theParsersNeovimBringsAreThere() {
+        val expected = listOf("c", "diff", "lua", "markdown", "markdown_inline", "query", "vim", "vimdoc")
+        assertEquals(expected.map { "libts_$it.so" }, parsers.map { it.name })
     }
 
     @Test
-    fun itsSegmentsAreAlignedTo16Kb() {
-        val loads = elf.segments.filter { it.type == PT_LOAD }
-        assertTrue(loads.isNotEmpty())
-        loads.forEach { assertTrue("p_align ${it.align}", it.align >= 16_384 && it.align % 16_384 == 0L) }
+    fun theRuntimeVersionFollowsItsContent() {
+        val version = File(assets, "runtime.version").readText().trim()
+        assertEquals("0.13.0-" + sha256(File(assets, "runtime.zip")).take(16), version)
     }
 
     @Test
-    fun needsOnlyLibrariesThatAndroidHas() {
-        assertEquals(setOf("libc.so", "libm.so", "libdl.so"), elf.needed.toSet())
+    fun theRuntimeHasTheHelpAndTheGeneratedFiles() {
+        val names = java.util.zip.ZipFile(File(assets, "runtime.zip")).use { zip -> zip.entries().toList().map { it.name } }
+        for (name in listOf("doc/tags", "doc/help.txt", "syntax/vim/generated.vim", "filetype.lua", "lua/vim/treesitter.lua")) {
+            assertTrue(name, name in names)
+        }
+        assertTrue(names.none { it.startsWith("parser/") }) // los pone la app, enlazados a nativeLibraryDir
     }
 
     @Test
-    fun hasNoDebugSymbols() {
-        assertTrue(elf.sectionNames.none { it == ".symtab" || it.startsWith(".debug") })
+    fun neovimIsAnArm64ExecutableForTheAndroidLinker() {
+        assertEquals(ET_DYN, nvim.type) // PIE: Android no ejecuta otra cosa
+        assertEquals(EM_AARCH64, nvim.machine)
+        assertEquals("/system/bin/linker64", nvim.interpreter)
+    }
+
+    @Test
+    fun theParsersAreArm64Libraries() {
+        all.drop(1).forEach {
+            assertEquals(ET_DYN, it.type)
+            assertEquals(EM_AARCH64, it.machine)
+            assertEquals(null, it.interpreter)
+        }
+    }
+
+    @Test
+    fun theirSegmentsAreAlignedTo16Kb() {
+        all.forEach { elf ->
+            val loads = elf.segments.filter { it.type == PT_LOAD }
+            assertTrue(loads.isNotEmpty())
+            loads.forEach { assertTrue("p_align ${it.align}", it.align >= 16_384 && it.align % 16_384 == 0L) }
+        }
+    }
+
+    @Test
+    fun theyNeedOnlyLibrariesThatAndroidHas() {
+        all.forEach { assertTrue(it.needed.toString(), setOf("libc.so", "libm.so", "libdl.so").containsAll(it.needed)) }
+        assertEquals(setOf("libc.so", "libm.so", "libdl.so"), nvim.needed.toSet())
+    }
+
+    @Test
+    fun theyHaveNoDebugSymbols() {
+        all.forEach { elf -> assertTrue(elf.sectionNames.none { it == ".symtab" || it.startsWith(".debug") }) }
     }
 
     private class Segment(val type: Int, val offset: Long, val vaddr: Long, val fileSize: Long, val align: Long)
@@ -66,7 +109,7 @@ class NvimBinaryTest {
             Segment(buf.getInt(at), buf.getLong(at + 8), buf.getLong(at + 16), buf.getLong(at + 32), buf.getLong(at + 48))
         }
 
-        val interpreter = segments.single { it.type == PT_INTERP }.let { cString(it.offset.toInt()) }
+        val interpreter = segments.singleOrNull { it.type == PT_INTERP }?.let { cString(it.offset.toInt()) }
 
         val needed: List<String> = run {
             val dynamic = segments.single { it.type == PT_DYNAMIC }

@@ -1,0 +1,10 @@
+a5cdad08e6a16650e32604ccefdc7fb47df017e1b54e924eb5e130b2072e9712  app/src/main/jniLibs/arm64-v8a/libnvim.so
+79aa53a7d13c563262ab14ceac385cc6764de036942a70dda8b0ee42b5779f42  app/src/main/jniLibs/arm64-v8a/libts_c.so
+c2bc101d66c1d57a6e4fae745e3218d05be5be3ef016dc1be7dde23c32042259  app/src/main/jniLibs/arm64-v8a/libts_diff.so
+f4a6cec63056637a84dc1bd336b891d6565c7e62c83c2dbddf38c6f6a4c5ed95  app/src/main/jniLibs/arm64-v8a/libts_lua.so
+76ca123a95d6643ff45633fc1440b60d36beb17cfb151f1ea8811ca8b00ef43c  app/src/main/jniLibs/arm64-v8a/libts_markdown_inline.so
+9ab3748a78de107dcbaf67bdba03df707932ef01e284f7f2497739f8620ccc88  app/src/main/jniLibs/arm64-v8a/libts_markdown.so
+df913ba3b6614159aa452863fc6dfab92ac00e02a8e2af0f3f44294603b2df1d  app/src/main/jniLibs/arm64-v8a/libts_query.so
+45e5eb7eb8f61a8b836448796f66efdbd134d5ae04669f194c2df773a701089a  app/src/main/jniLibs/arm64-v8a/libts_vimdoc.so
+6d5e86b04e01877b4fdbf978fc38967cdfa2b1f40ea0074671185fcda14b668c  app/src/main/jniLibs/arm64-v8a/libts_vim.so
+8e0c6ffec4441399933e5c19378dbf7ba57dee8956d65625b880a748e5ddf9c8  app/src/main/assets/nvim/runtime.zip

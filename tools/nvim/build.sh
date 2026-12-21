@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Compila Neovim para Android arm64 (API 28) con el NDK y deja el binario en app/src/main/jniLibs/.
+# Compila Neovim para Android arm64 (API 28) con el NDK. Deja el binario y los parsers de tree-sitter en
+# app/src/main/jniLibs/ y el runtime en app/src/main/assets/nvim/; sus sumas, en tools/nvim/SHA256SUMS.
 #
 #   tools/nvim/build.sh            # todo; las etapas ya hechas se saltan
 #   tools/nvim/build.sh --clean    # desde cero
@@ -21,9 +22,10 @@ SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
 NDK=${ANDROID_NDK:-$SDK/ndk/28.2.13676358}
 CMAKE_DIR=${CMAKE_DIR:-$SDK/cmake/3.31.5/bin}
 WORK=$ROOT/build/nvim-android
-# El binario va donde Gradle lo empaqueta; su suma, junto a este script.
+# Donde Gradle los empaqueta; las sumas, junto a este script.
 JNILIBS=$ROOT/app/src/main/jniLibs/$ABI
-SUM=$ROOT/tools/nvim/libnvim.so.sha256
+ASSETS=$ROOT/app/src/main/assets/nvim
+SUMS=$ROOT/tools/nvim/SHA256SUMS
 SRC=$WORK/src/neovim-$NVIM_VERSION
 JOBS=$(nproc)
 
@@ -33,13 +35,13 @@ export CMAKE_POLICY_VERSION_MINIMUM=3.5
 TOOLCHAIN=$NDK/build/cmake/android.toolchain.cmake
 NDK_BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 
-for tool in cmake ninja gcc make curl setarch; do
+for tool in cmake ninja gcc make curl setarch python3; do
   command -v "$tool" >/dev/null || { echo "Falta $tool" >&2; exit 1; }
 done
 [ -f "$TOOLCHAIN" ] || { echo "No encuentro el NDK en $NDK" >&2; exit 1; }
 
 if [ "${1:-}" = "--clean" ]; then rm -rf "$WORK"; fi
-mkdir -p "$WORK/src" "$JNILIBS"
+mkdir -p "$WORK/src" "$JNILIBS" "$ASSETS"
 
 stage() { echo; echo "=== $1"; }
 done_stage() { touch "$WORK/.$1"; }
@@ -150,23 +152,40 @@ if ! skip android-deps; then
   done_stage android-deps
 fi
 
-# --- 2. Android: nvim ---------------------------------------------------------------------------
-stage "android: nvim"
-if ! skip android-nvim; then
+# --- 1. Host: nvim, para generar la ayuda del runtime ---------------------------------------------
+stage "host: nvim (genera la ayuda)"
+if ! skip host-nvim; then
+  cmake --build "$WORK/host" --target nvim_bin -j "$JOBS"
+  done_stage host-nvim
+fi
+
+# --- 2. Android: nvim y runtime -----------------------------------------------------------------
+STAGE=$WORK/stage
+stage "android: nvim y runtime"
+if ! skip android-nvim-runtime; then
   cmake -S "$SRC" -B "$WORK/android" -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel \
     "${ANDROID_ARGS[@]}" \
     -DDEPS_PREFIX="$TPREFIX" -DLUA_PRG="$HOST_LUAJIT" -DLUA_GEN_PRG="$HOST_LUAJIT" -DNLUA0_HOST_PRG="$HOST_NLUA0" \
-    -DENABLE_LIBINTL=OFF -DENABLE_TRANSLATIONS=OFF
-  # Solo el binario: el objetivo nvim genera además la ayuda ejecutando nvim, y este no corre en el PC.
-  cmake --build "$WORK/android" --target nvim_bin -j "$JOBS"
-  done_stage android-nvim
+    -DNVIM_HOST_PRG="$WORK/host/bin/nvim" -DENABLE_LIBINTL=OFF -DENABLE_TRANSLATIONS=OFF
+  cmake --build "$WORK/android" --target nvim_bin nvim_runtime -j "$JOBS"
+  rm -rf "$STAGE" && cmake --install "$WORK/android" --prefix "$STAGE" >/dev/null
+  done_stage android-nvim-runtime
 fi
 
 # --- Resultado ----------------------------------------------------------------------------------
 stage "resultado"
-# Con nombre de biblioteca para que Android lo instale como tal (y se pueda ejecutar): ver app/build.gradle.kts.
-"$NDK_BIN/llvm-strip" --strip-all -o "$JNILIBS/libnvim.so" "$WORK/android/bin/nvim"
-( cd "$JNILIBS" && sha256sum libnvim.so ) > "$SUM"
-file "$JNILIBS/libnvim.so"
-ls -l "$JNILIBS/libnvim.so"
-cat "$SUM"
+# Con nombre de biblioteca para que Android los instale como tales (y se puedan ejecutar o cargar):
+# ver app/build.gradle.kts. Los parsers, libts_<lengua>.so; la app los enlaza en el runtime.
+rm -f "$JNILIBS"/libnvim.so "$JNILIBS"/libts_*.so
+"$NDK_BIN/llvm-strip" --strip-all -o "$JNILIBS/libnvim.so" "$STAGE/bin/nvim"
+for parser in "$STAGE"/lib/nvim/parser/*.so; do
+  "$NDK_BIN/llvm-strip" --strip-all -o "$JNILIBS/libts_$(basename "$parser")" "$parser"
+done
+python3 -I "$ROOT/tools/nvim/pack_runtime.py" "$STAGE/share/nvim/runtime" "$ASSETS/runtime.zip"
+# La versión del runtime cambia con su contenido: la app lo extrae de nuevo solo si cambia.
+echo "$NVIM_VERSION-$(sha256sum "$ASSETS/runtime.zip" | cut -c1-16)" > "$ASSETS/runtime.version"
+( cd "$ROOT" && sha256sum app/src/main/jniLibs/$ABI/libnvim.so app/src/main/jniLibs/$ABI/libts_*.so \
+    app/src/main/assets/nvim/runtime.zip ) > "$SUMS"
+rm -f "$ROOT/tools/nvim/libnvim.so.sha256"
+ls -l "$JNILIBS"/libnvim.so "$JNILIBS"/libts_*.so "$ASSETS"
+cat "$ASSETS/runtime.version"

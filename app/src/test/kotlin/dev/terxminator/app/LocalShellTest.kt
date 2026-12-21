@@ -12,10 +12,12 @@ class LocalShellTest {
     private val tmp = File("/data/app/cache")
     private val rc = File("/data/app/files/etc/mkshrc")
     private val bin = File("/data/app/files/home/.local/bin")
+    private val runtime = File("/data/app/files/nvim/0.13.0-abc/runtime")
+    private val paths = LocalPaths(home, tmp, tmp, rc, bin, runtime)
 
     @Test
     fun startsInTheHomeOfTheAppWithTheSystemVariables() {
-        val command = localShell(home, tmp, rc, bin, mapOf("PATH" to "/product/bin:/system/bin", "HOME" to "/", "ANDROID_ROOT" to "/system"))
+        val command = localShell(paths, mapOf("PATH" to "/product/bin:/system/bin", "HOME" to "/", "ANDROID_ROOT" to "/system"))
         assertEquals("/system/bin/sh", command.path)
         assertEquals(home.path, command.directory)
         assertEquals(home.path, command.env["HOME"])
@@ -28,7 +30,28 @@ class LocalShellTest {
 
     @Test
     fun hasAPathEvenIfTheAppHasNone() {
-        assertEquals("${bin.path}:/system/bin:/system/xbin", localShell(home, tmp, rc, bin, emptyMap()).env["PATH"])
+        assertEquals("${bin.path}:/system/bin:/system/xbin", localShell(paths, emptyMap()).env["PATH"])
+    }
+
+    @Test
+    fun neovimFindsItsRuntimeAndKeepsItsFilesInTheHome() {
+        val env = localShell(paths, emptyMap()).env
+        assertEquals(runtime.path, env["VIMRUNTIME"])
+        assertEquals("/data/app/files/home/.config", env["XDG_CONFIG_HOME"])
+        assertEquals("/data/app/files/home/.local/share", env["XDG_DATA_HOME"])
+        assertEquals("/data/app/files/home/.local/state", env["XDG_STATE_HOME"])
+        assertEquals(tmp.path, env["XDG_CACHE_HOME"])
+        assertEquals("truecolor", env["COLORTERM"])
+        assertEquals("nvim", env["EDITOR"])
+        assertEquals("nvim", env["VISUAL"])
+    }
+
+    @Test
+    fun theAppVariablesWinOverTheInheritedOnes() {
+        val env = localShell(paths, mapOf("VIMRUNTIME" to "/otra", "TERM" to "dumb", "TMPDIR" to "/tmp")).env
+        assertEquals(runtime.path, env["VIMRUNTIME"])
+        assertEquals("xterm-256color", env["TERM"])
+        assertEquals(tmp.path, env["TMPDIR"])
     }
 
     @get:Rule val folder = TemporaryFolder()

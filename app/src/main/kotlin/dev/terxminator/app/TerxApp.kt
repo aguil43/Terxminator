@@ -1,6 +1,7 @@
 package dev.terxminator.app
 
 import java.io.File
+import java.io.IOException
 import android.app.Activity
 import android.app.Application
 import android.net.ConnectivityManager
@@ -15,6 +16,7 @@ import dev.terxminator.session.TerminalSession
 import dev.terxminator.session.TransportFactory
 import dev.terxminator.session.local.HomeFiles
 import dev.terxminator.session.local.LocalTransport
+import dev.terxminator.session.local.PtyLauncher
 import dev.terxminator.session.ssh.SshTransport
 import dev.terxminator.ssh.SshConnector
 import dev.terxminator.ssh.SshProfile
@@ -62,6 +64,14 @@ class TerxApp : Application() {
             NetworkLogger("Red predeterminada") { sessions.onNetworkAvailable() },
         )
         registerActivityLifecycleCallbacks(visibility)
+        // La primera vez tras instalar o actualizar tarda unos segundos: que no los espere la primera shell.
+        scope.launch(Dispatchers.IO) {
+            try {
+                nvimRuntime.install()
+            } catch (e: IOException) {
+                Diagnostics.log("No se pudo extraer el runtime de Neovim: ${e.message}")
+            }
+        }
         scope.launch {
             var open = emptySet<Long>()
             sessions.sessions.collect { list ->
@@ -116,9 +126,40 @@ class TerxApp : Application() {
         // filesDir es /data/user/0/…, un enlace; la shell ve la ruta real (/data/data/…) y el prompt
         // solo pone ~ si HOME es esa misma.
         val home = homeDirectory(this).apply { mkdirs() }.let { runCatching { it.canonicalFile }.getOrDefault(it) }
-        val bin = localBin(home).also { linkTools(File(applicationInfo.nativeLibraryDir), it) }
-        val shell = localShell(home, cacheDir, writeShellRc(File(filesDir, "etc/mkshrc")), bin, System.getenv())
-        return open(LocalTransport.factory(NativePty, shell, HomeFiles(home)))
+        val paths = LocalPaths(
+            home = home,
+            tmp = cacheDir,
+            cache = cacheDir,
+            rc = writeShellRc(File(filesDir, "etc/mkshrc")),
+            bin = localBin(home),
+            runtime = nvimRuntime.dir,
+        )
+        // start() corre fuera del hilo principal: ahí se prepara lo que la shell necesita.
+        val launcher = PtyLauncher { command, size ->
+            prepareLocalTools(paths)
+            NativePty.start(command, size)
+        }
+        return open(LocalTransport.factory(launcher, localShell(paths, System.getenv()), HomeFiles(home)))
+    }
+
+    private val nvimRuntime by lazy {
+        NvimRuntime(File(filesDir, "nvim"), assets.open("nvim/runtime.version").reader().use { it.readText().trim() }) {
+            assets.open("nvim/runtime.zip")
+        }
+    }
+
+    /**
+     * Enlaces de los programas y runtime de Neovim, con sus parsers. Si algo falla, la shell arranca igual:
+     * solo Neovim quedaría sin ayuda ni sintaxis.
+     */
+    private fun prepareLocalTools(paths: LocalPaths) {
+        val libDir = File(applicationInfo.nativeLibraryDir)
+        linkTools(libDir, paths.bin)
+        try {
+            linkParsers(libDir, nvimRuntime.install())
+        } catch (e: IOException) {
+            Diagnostics.log("No se pudo preparar el runtime de Neovim: ${e.message}")
+        }
     }
 
     /** Abre la sesión y arranca el servicio que evita que el sistema mate el proceso. */

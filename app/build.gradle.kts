@@ -64,10 +64,11 @@ android {
     }
 }
 
-// NvimBinaryTest lee el binario y su suma: que Gradle repita los tests si cambian.
+// NvimBinaryTest lee los binarios, el runtime y sus sumas: que Gradle repita los tests si cambian.
 tasks.withType<Test>().configureEach {
-    inputs.file("src/main/jniLibs/arm64-v8a/libnvim.so")
-    inputs.file("../tools/nvim/libnvim.so.sha256")
+    inputs.dir("src/main/jniLibs")
+    inputs.dir("src/main/assets/nvim")
+    inputs.file("../tools/nvim/SHA256SUMS")
 }
 
 dependencies {
