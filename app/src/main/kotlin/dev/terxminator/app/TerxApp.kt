@@ -116,7 +116,9 @@ class TerxApp : Application() {
         // filesDir es /data/user/0/…, un enlace; la shell ve la ruta real (/data/data/…) y el prompt
         // solo pone ~ si HOME es esa misma.
         val home = homeDirectory(this).apply { mkdirs() }.let { runCatching { it.canonicalFile }.getOrDefault(it) }
-        return open(LocalTransport.factory(NativePty, localShell(home, cacheDir, writeShellRc(File(filesDir, "etc/mkshrc")), System.getenv()), HomeFiles(home)))
+        val bin = localBin(home).also { linkTools(File(applicationInfo.nativeLibraryDir), it) }
+        val shell = localShell(home, cacheDir, writeShellRc(File(filesDir, "etc/mkshrc")), bin, System.getenv())
+        return open(LocalTransport.factory(NativePty, shell, HomeFiles(home)))
     }
 
     /** Abre la sesión y arranca el servicio que evita que el sistema mate el proceso. */

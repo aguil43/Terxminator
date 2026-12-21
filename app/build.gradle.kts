@@ -54,11 +54,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        // Los programas (Neovim) van como bibliotecas y hay que poder ejecutarlos: Android solo extrae a
+        // nativeLibraryDir las bibliotecas comprimidas; las que van sin comprimir las carga del APK.
+        jniLibs.useLegacyPackaging = true
         resources.excludes += setOf(
             "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
             "META-INF/{LICENSE,NOTICE,DEPENDENCIES}*",
         )
     }
+}
+
+// NvimBinaryTest lee el binario y su suma: que Gradle repita los tests si cambian.
+tasks.withType<Test>().configureEach {
+    inputs.file("src/main/jniLibs/arm64-v8a/libnvim.so")
+    inputs.file("../tools/nvim/libnvim.so.sha256")
 }
 
 dependencies {

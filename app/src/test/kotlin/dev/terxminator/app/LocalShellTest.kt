@@ -11,23 +11,24 @@ class LocalShellTest {
     private val home = File("/data/app/files/home")
     private val tmp = File("/data/app/cache")
     private val rc = File("/data/app/files/etc/mkshrc")
+    private val bin = File("/data/app/files/home/.local/bin")
 
     @Test
     fun startsInTheHomeOfTheAppWithTheSystemVariables() {
-        val command = localShell(home, tmp, rc, mapOf("PATH" to "/product/bin:/system/bin", "HOME" to "/", "ANDROID_ROOT" to "/system"))
+        val command = localShell(home, tmp, rc, bin, mapOf("PATH" to "/product/bin:/system/bin", "HOME" to "/", "ANDROID_ROOT" to "/system"))
         assertEquals("/system/bin/sh", command.path)
         assertEquals(home.path, command.directory)
         assertEquals(home.path, command.env["HOME"])
         assertEquals(tmp.path, command.env["TMPDIR"])
         assertEquals("xterm-256color", command.env["TERM"])
-        assertEquals("/product/bin:/system/bin", command.env["PATH"])
+        assertEquals("${bin.path}:/product/bin:/system/bin", command.env["PATH"])
         assertEquals("/system", command.env["ANDROID_ROOT"])
         assertEquals(rc.path, command.env["ENV"])
     }
 
     @Test
     fun hasAPathEvenIfTheAppHasNone() {
-        assertEquals("/system/bin:/system/xbin", localShell(home, tmp, rc, emptyMap()).env["PATH"])
+        assertEquals("${bin.path}:/system/bin:/system/xbin", localShell(home, tmp, rc, bin, emptyMap()).env["PATH"])
     }
 
     @get:Rule val folder = TemporaryFolder()
