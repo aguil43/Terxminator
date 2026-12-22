@@ -54,6 +54,17 @@ class LocalToolsTest {
     }
 
     @Test
+    fun linksAurxToItsClientButKeepsTheUsers() {
+        File(libDir, "libaurx.so").writeText("cliente")
+        linkTools(libDir, bin)
+        assertEquals(File(libDir, "libaurx.so"), target("aurx"))
+        Files.delete(File(bin, "aurx").toPath())
+        File(bin, "aurx").writeText("mío")
+        linkTools(libDir, bin)
+        assertEquals("mío", File(bin, "aurx").readText())
+    }
+
+    @Test
     fun aLibraryMissingFromTheApkLeavesNoBrokenLink() {
         assertEquals(emptyList<String>(), linkTools(libDir, bin, mapOf("lua" to "liblua.so")))
         assertFalse(Files.exists(File(bin, "lua").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))

@@ -14,6 +14,7 @@ val LOCAL_TOOLS = mapOf(
     "nvim" to "libnvim.so",
     "vi" to "libnvim.so",
     "vim" to "libnvim.so",
+    "aurx" to "libaurx.so",
 )
 
 /**

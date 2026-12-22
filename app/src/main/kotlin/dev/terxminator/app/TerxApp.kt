@@ -8,6 +8,12 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Bundle
+import android.system.ErrnoException
+import dev.terxminator.aurx.AurxCli
+import dev.terxminator.aurx.AurxEngine
+import dev.terxminator.aurx.BundledSource
+import dev.terxminator.aurx.SerialStore
+import dev.terxminator.aurx.TRUSTED_KEYS
 import dev.terxminator.data.DataStore
 import dev.terxminator.pty.NativePty
 import dev.terxminator.session.SessionManager
@@ -127,6 +133,7 @@ class TerxApp : Application() {
             rc = writeShellRc(File(filesDir, "etc/mkshrc")),
             bin = localBin(home),
             runtime = nvimRuntime.dir,
+            aurx = aurxDirectory,
         )
         // start() corre fuera del hilo principal: ahí se prepara lo que la shell necesita.
         val launcher = PtyLauncher { command, size ->
@@ -156,13 +163,34 @@ class TerxApp : Application() {
         }
     }
 
+    /** La ruta real, como la de HOME. */
+    private val aurxDirectory by lazy { File(filesDir, "aurx").let { runCatching { it.canonicalFile }.getOrDefault(it) } }
+
+    private val aurxServer by lazy {
+        val engine = AurxEngine(
+            bundled = BundledSource { assets.open("aurx/$it") },
+            trustedKeys = TRUSTED_KEYS,
+            serials = SerialStore(File(aurxDirectory, "repos.json")),
+            appVersion = packageManager.getPackageInfo(packageName, 0).longVersionCode,
+        )
+        val cli = AurxCli(engine)
+        AurxServer(aurxDirectory) { request, io -> cli.run(request.args, File(request.directory), io) }
+    }
+
     /**
-     * Enlaces de los programas y runtime de Neovim, con sus parsers. Si algo falla, la shell arranca igual:
-     * solo Neovim quedaría sin ayuda ni sintaxis.
+     * Enlaces de los programas, servidor de `aurx` y runtime de Neovim, con sus parsers. Si algo falla, la
+     * shell arranca igual: solo `aurx` no respondería o Neovim quedaría sin ayuda ni sintaxis.
      */
     private fun prepareLocalTools(paths: LocalPaths) {
         val libDir = File(applicationInfo.nativeLibraryDir)
         linkTools(libDir, paths.bin)
+        try {
+            aurxServer.start()
+        } catch (e: IOException) {
+            Diagnostics.log("No se pudo iniciar aurx: ${e.message}")
+        } catch (e: ErrnoException) {
+            Diagnostics.log("No se pudo iniciar aurx: ${e.message}")
+        }
         try {
             linkParsers(libDir, nvimRuntime.install())
         } catch (e: IOException) {

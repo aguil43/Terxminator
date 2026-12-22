@@ -13,7 +13,8 @@ class LocalShellTest {
     private val rc = File("/data/app/files/etc/mkshrc")
     private val bin = File("/data/app/files/home/.local/bin")
     private val runtime = File("/data/app/files/nvim/0.13.0-abc/runtime")
-    private val paths = LocalPaths(home, tmp, tmp, rc, bin, runtime)
+    private val aurx = File("/data/app/files/aurx")
+    private val paths = LocalPaths(home, tmp, tmp, rc, bin, runtime, aurx)
 
     @Test
     fun startsInTheHomeOfTheAppWithTheSystemVariables() {
@@ -52,6 +53,11 @@ class LocalShellTest {
         assertEquals(runtime.path, env["VIMRUNTIME"])
         assertEquals("xterm-256color", env["TERM"])
         assertEquals(tmp.path, env["TMPDIR"])
+    }
+
+    @Test
+    fun aurxFindsItsSocketOutsideTheHome() {
+        assertEquals(aurx.path, localShell(paths, mapOf("AURX_DIR" to "/otra")).env["AURX_DIR"])
     }
 
     @get:Rule val folder = TemporaryFolder()

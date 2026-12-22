@@ -1,0 +1,4 @@
+# Configuración de mksh-utils. Es shell: se lee antes de cada orden.
+
+# El archivo donde `notas` guarda las notas.
+NOTAS_ARCHIVO="$HOME/notas.txt"

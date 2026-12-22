@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "mksh-utils",
+  "version": "1.0.0",
+  "revision": 1,
+  "type": "home_overlay",
+  "summary": "Notas rápidas y extracción de archivos desde la shell",
+  "license": "MIT",
+  "homepage": "https://github.com/aguil43/Terxminator",
+  "files": [
+    { "from": "src/notas.sh", "to": ".local/share/mksh-utils/notas.sh" },
+    { "from": "src/extraer.sh", "to": ".local/share/mksh-utils/extraer.sh" },
+    { "from": "src/config", "to": ".config/mksh-utils/config" }
+  ],
+  "commands": {
+    "notas": ".local/share/mksh-utils/notas.sh",
+    "extraer": ".local/share/mksh-utils/extraer.sh"
+  }
+}

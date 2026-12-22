@@ -6,9 +6,17 @@ import java.io.File
 /**
  * Rutas de la shell local: [home] es la carpeta personal; [tmp] y [cache], de la app; [rc], lo que lee la
  * shell al empezar (ver [writeShellRc]); [bin], los programas de la app (ver [linkTools]); [runtime], el
- * de Neovim (ver [NvimRuntime]).
+ * de Neovim (ver [NvimRuntime]); [aurx], la carpeta del gestor de paquetes, con su socket (ver [AurxServer]).
  */
-data class LocalPaths(val home: File, val tmp: File, val cache: File, val rc: File, val bin: File, val runtime: File)
+data class LocalPaths(
+    val home: File,
+    val tmp: File,
+    val cache: File,
+    val rc: File,
+    val bin: File,
+    val runtime: File,
+    val aurx: File,
+)
 
 /**
  * La shell que trae Android, en [LocalPaths.home]. Con `-sh` lee `~/.profile` al empezar, y después el rc,
@@ -31,6 +39,7 @@ fun localShell(paths: LocalPaths, inherited: Map<String, String>) = PtyCommand(
         "EDITOR" to "nvim",
         "VISUAL" to "nvim",
         "VIMRUNTIME" to paths.runtime.path,
+        "AURX_DIR" to paths.aurx.path,
         "XDG_CONFIG_HOME" to File(paths.home, ".config").path,
         "XDG_DATA_HOME" to File(paths.home, ".local/share").path,
         "XDG_STATE_HOME" to File(paths.home, ".local/state").path,
