@@ -6,7 +6,7 @@ Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proy
 
 ## Estado actual
 
-**Versión 1.4.0: Fase 5, Neovim local, pendiente de aprobación.** Neovim 0.13.0 en la shell local, con
+**Versión 1.4.0: Fase 5, Neovim local, aprobada el 22 de diciembre de 2026.** Neovim 0.13.0 en la shell local, con
 su runtime completo (ayuda, sintaxis), parsers de tree-sitter, configuración en `~/.config/nvim` y el
 portapapeles de Android.
 
