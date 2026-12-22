@@ -8,6 +8,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.thread
@@ -42,7 +43,7 @@ private class NativePtyProcess(private val pid: Int, private val master: Int, pr
     private val reaping = Any()
 
     /** Lo que aún se entrega tras terminar la shell: otro proceso podría seguir escribiendo sin fin. */
-    private var remainingAfterExit = MAX_OUTPUT_AFTER_EXIT
+    private val remainingAfterExit = AtomicInteger(MAX_OUTPUT_AFTER_EXIT)
 
     init {
         // Manda el fin del proceso, no el del terminal, que un programa en segundo plano mantiene abierto.
@@ -57,10 +58,10 @@ private class NativePtyProcess(private val pid: Int, private val master: Int, pr
     }
 
     override fun read(buffer: ByteArray): Int = descriptors.read {
-        if (released || closing || remainingAfterExit <= 0) return -1
+        if (released || closing || remainingAfterExit.get() <= 0) return -1
         val count = PtyCalls.read(master, wake, buffer)
         if (count < 0) return -1
-        if (exited.count == 0L) remainingAfterExit -= count
+        if (exited.count == 0L) remainingAfterExit.addAndGet(-count)
         count
     }
 

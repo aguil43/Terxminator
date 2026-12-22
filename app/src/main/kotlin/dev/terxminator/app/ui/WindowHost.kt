@@ -60,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.terxminator.app.AppViewModel
 import dev.terxminator.app.Diagnostics
 import dev.terxminator.app.FractionRect
-import dev.terxminator.app.InputTrace
 import dev.terxminator.app.KeyboardPolicy
 import dev.terxminator.app.describeKeyboards
 import dev.terxminator.app.isPhysicalKeyboard
@@ -365,10 +364,7 @@ private fun Window(
                     showSoftKeyboard = showOnScreenKeyboard,
                     focusRequester = focus,
                     modifierManager = modifiers,
-                    onInterceptKey = {
-                        InputTrace.terminal(it.nativeKeyEvent)
-                        imeEchoes.isEcho(it.nativeKeyEvent).also { echo -> if (echo) InputTrace.discarded() }
-                    },
+                    onInterceptKey = { imeEchoes.isEcho(it.nativeKeyEvent) },
                     // El servidor recibe un solo tamaño, al soltar la separación.
                     resizeSuspended = resizing,
                     // «Pegar» en el menú de la selección y desde el teclado en pantalla.

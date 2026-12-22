@@ -20,10 +20,7 @@ class TermlibBackend(
     private val accents = DeadAccentFilter(onInput)
 
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
-        onKeyboardInput = {
-            InputTrace.output(hashCode().toString(16), it)
-            accents.accept(it)
-        },
+        onKeyboardInput = accents::accept,
         onResize = { onResize(TermSize(cols = it.columns, rows = it.rows)) },
     )
 

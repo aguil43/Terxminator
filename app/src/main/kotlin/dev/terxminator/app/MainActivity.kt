@@ -38,7 +38,6 @@ class MainActivity : ComponentActivity() {
             setContent { MaterialTheme(colorScheme = darkColorScheme()) { Surface { AppScreen() } } }
         }
         val root = KeyRoot(this) {
-            InputTrace.physical(it)
             handleKey(it).also { shortcut -> if (!shortcut) imeEchoes.onPhysicalKey(it) }
         }
         setContentView(root.apply { addView(content) })

@@ -122,7 +122,11 @@ class HomeDocumentsProvider : DocumentsProvider() {
     private fun changed(documentId: String) =
         requireNotNull(context).contentResolver.notifyChange(childrenUri(documentId), null)
 
-    /** Android llama desde sus propios hilos, y de los errores solo entiende FileNotFoundException. */
+    /**
+     * Android llama desde sus hilos de binder y espera la respuesta: bloquear aquí es lo correcto (la API es
+     * síncrona). Desde la propia app se llamaría en el hilo de quien abre el archivo, y todos lo hacen en
+     * Dispatchers.IO. De los errores, Android solo entiende FileNotFoundException.
+     */
     private fun <T> answering(block: suspend () -> T): T = try {
         runBlocking { block() }
     } catch (e: FileNotFoundException) {

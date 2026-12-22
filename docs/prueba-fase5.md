@@ -52,7 +52,8 @@ antes de cerrar la app (el registro solo vive en memoria).
 3. En la otra shell, `ps -A -o pid,args`: en unos 2 s no queda ni Neovim, ni la shell de `:terminal`, ni el
    `sleep`.
 
-## 7. Letras dobles (InputTrace)
+## 7. Letras dobles
 
-Durante toda la prueba, escribir con el teclado magnético. Si no aparece ninguna letra doble, se retira
-`InputTrace` en la entrega 4.
+Durante toda la prueba, escribir con el teclado magnético y con SwiftKey: ninguna letra debe salir doble.
+El diagnóstico detallado (`InputTrace`) se retiró en la versión 1.4.0, tras confirmarse el arreglo; si
+volvieran, se puede recuperar del historial de git (commit anterior a la 1.4.0).

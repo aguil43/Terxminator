@@ -6,11 +6,12 @@ Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proy
 
 ## Estado actual
 
-**Versión 1.3.1: arreglos previos a la Fase 5, aprobados el 21 de diciembre de 2026.** Desplazarse en
-programas a pantalla completa (Claude Code, Neovim, `less`), copiar y pegar, copia de seguridad cifrada,
-firma propia con APK de release, integración continua y tests de la interfaz.
+**Versión 1.4.0: Fase 5, Neovim local, pendiente de aprobación.** Neovim 0.13.0 en la shell local, con
+su runtime completo (ayuda, sintaxis), parsers de tree-sitter, configuración en `~/.config/nvim` y el
+portapapeles de Android.
 
-La Fase 4 (terminal local y sus archivos) se aprobó el 21 de diciembre de 2026 como versión 1.3.0. La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0; la Fase 2 (ventanas y
+La versión 1.3.1 (desplazarse en programas a pantalla completa, copiar y pegar, copia de seguridad cifrada,
+firma propia, integración continua) se aprobó el 21 de diciembre de 2026. La Fase 4 (terminal local y sus archivos) se aprobó el 21 de diciembre de 2026 como versión 1.3.0. La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0; la Fase 2 (ventanas y
 uso con Neovim remoto), el 18 de diciembre como 1.1.0, y la Fase 3 (archivos, llaves y teclado en pantalla),
 el 20 de diciembre como 1.2.0. Todo se prueba en una tablet
 real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servidor SSH embebido.
@@ -41,7 +42,11 @@ real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servido
 | Copia de seguridad cifrada: exportar e importar perfiles, llaves, hosts y `~` | Confirmada en la tablet |
 | Firma propia y APK de release | Confirmados en la tablet |
 | Integración continua (GitHub Actions) | Tests, lint y compilación en cada push |
-| Neovim local y gestor de paquetes | Fase 5 |
+| Neovim local (`nvim`, `vi`, `vim`) con runtime, ayuda y tree-sitter | Confirmado en la tablet |
+| Portapapeles de Neovim (`"+y`, `"+p`) | Confirmado en la tablet |
+| Esc del teclado físico en Neovim | Confirmado en la tablet |
+| Cerrar una ventana termina también los procesos de `:terminal` | Confirmado en la tablet |
+| Gestor de paquetes | Fuera del alcance |
 
 ## Uso
 
@@ -66,6 +71,24 @@ teclado y atajos que SSH. Lee `~/.profile` al empezar y `~/.mkshrc` en cada shel
 
 Al cerrar la ventana, o al salir de la shell, terminan también los procesos que dejó en segundo plano,
 incluidos los lanzados con `nohup`.
+
+### Neovim
+
+`nvim` (también `vi` y `vim`) está disponible en la shell local. Es Neovim 0.13.0 con su runtime completo:
+`:help`, resaltado de sintaxis, detección del tipo de archivo, los plugins de serie y los parsers de
+tree-sitter de C, Lua, Vim, vimdoc, query, Markdown y diff. `EDITOR` y `VISUAL` apuntan a él.
+
+- La configuración va en `~/.config/nvim` (`init.lua` o `init.vim`); los datos, en `~/.local/share/nvim` y
+  `~/.local/state/nvim`. Todo está en `~`: se edita desde el panel de archivos y entra en la copia de
+  seguridad.
+- Los plugins se instalan copiándolos a `~/.local/share/nvim/site/pack/<nombre>/start/` (con «Importar» o
+  por SFTP): no hay `git` ni `curl`, así que `vim.pack` no funciona.
+- `"+y` copia al portapapeles de Android y `"+p` pega de él, sin configurar nada (OSC 52). En Neovim por
+  SSH, `"+y` también copia a la tablet, pero `"+p` no lee el portapapeles: un servidor podría llevarse lo
+  copiado. Ahí se pega con `Ctrl+Shift+V`.
+- La primera vez tras instalar o actualizar la app, el runtime tarda unos segundos en prepararse.
+- `:checkhealth` avisa de que el terminal no dibuja imágenes, de que no hay `curl` ni `git` y de los
+  proveedores de Python, Node, Ruby y Perl: es lo esperado.
 
 ### Desplazarse
 
@@ -144,8 +167,9 @@ guardada en la app, no al archivo original ni al servidor.
 | `targetSdk` / `compileSdk` | 36 / 37.1 |
 | Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
 | Código nativo | C por JNI (ndk-build), NDK 28.2.13676358; solo arm64-v8a |
-| Identificador | `dev.terxminator.app`, versión 1.3.1 (`versionCode` 5) |
-| Publicación | APK de release reducido con R8 (unos 12 MB), firmado con la llave propia |
+| Identificador | `dev.terxminator.app`, versión 1.4.0 (`versionCode` 6) |
+| Publicación | APK de release reducido con R8 (unos 21 MB, 10 de ellos Neovim), firmado con la llave propia |
+| Neovim | 0.13.0 con LuaJIT, compilado con `tools/nvim/build.sh` (reproducible) |
 
 ### Librerías principales
 
@@ -162,6 +186,7 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 | `org.apache.sshd` (MINA) | 2.20.1 | Servidor SSH embebido, solo en tests |
 | `org.robolectric` | 4.18.1 | Tests de `core/data` y `app`, incluida la interfaz, sin dispositivo |
 | `androidx.compose.ui:ui-test` | BOM | Tests de la interfaz con Compose, solo en tests |
+| Neovim | 0.13.0 | Editor de la shell local, con LuaJIT, libuv, luv, utf8proc, unibilium y tree-sitter |
 
 ## Arquitectura
 
@@ -198,6 +223,9 @@ Clases por las que empezar a leer:
 - `TerminalModes`: sigue en la salida la pantalla alterna, el ratón y el pegado protegido, que termlib no
   atiende. Lo usan `programScroll` (deslizar) y el pegado.
 - `BackupRepository` y `BackupFile`: la copia de seguridad y su formato cifrado.
+- `LocalTools` y `NvimRuntime`: los enlaces a los programas de la app y el runtime de Neovim.
+- `TerminalRequests`: el portapapeles (OSC 52) y las capacidades (XTGETTCAP) que piden los programas.
+- `tools/nvim/build.sh`: compila Neovim, sus parsers y su runtime para la app.
 
 Las sesiones, las ventanas y las transferencias pertenecen al proceso (`TerxApp`), no a la pantalla. Al girar la tablet se recrea la
 interfaz, pero la conexión y el contenido del terminal siguen vivos. `SessionService` mantiene la app en
@@ -291,6 +319,33 @@ primer plano mientras haya sesiones abiertas.
 - **R8:** se conservan enteras termlib (JNI), BouncyCastle y sshj (reflexión), y `PtyCalls` (JNI).
 - **Integración continua solo de comprobación:** la llave nunca sale del equipo de desarrollo.
 
+### Decisiones de la Fase 5
+
+- **Programas como bibliotecas:** desde Android 10 una app no puede ejecutar archivos de su carpeta de
+  datos. Neovim va en el APK como `libnvim.so` y los parsers como `libts_<lengua>.so`; Android los extrae a
+  `nativeLibraryDir`, desde donde sí se ejecutan y cargan (`useLegacyPackaging`). `~/.local/bin/nvim` y
+  `runtime/parser/*.so` son enlaces a ellos, que se rehacen al abrir cada shell porque esa carpeta cambia al
+  actualizar la app.
+- **Runtime aparte:** va comprimido en `assets/nvim/runtime.zip` y se extrae una vez por versión, que depende
+  de su contenido. Se extrae en una carpeta temporal y se renombra al final: un corte nunca deja un runtime a
+  medias. Las rutas del ZIP se validan.
+- **Binarios en el repositorio, compilación reproducible:** `tools/nvim/build.sh` compila con el NDK 28.2
+  (API 28) y deja los binarios, el runtime y sus sumas (`tools/nvim/SHA256SUMS`). El generador de código de
+  Neovim corre en un LuaJIT sin azar y sin ASLR, y el binario no lleva rutas del equipo: dos compilaciones
+  dan los mismos bytes. Los tests comprueban las sumas, la arquitectura, la alineación de 16 KB y que solo
+  dependen de bibliotecas de Android. Así ni el build normal ni la integración continua compilan Neovim.
+- **Locale:** la libc de Android guarda una sola locale para todo, y el `setlocale(LC_NUMERIC, "C")` de
+  Neovim le quitaba el UTF-8. El script lo omite en Android, donde los números usan siempre el punto.
+- **Portapapeles por OSC 52:** la app responde a la pregunta de Neovim (`XTGETTCAP Ms`) y atiende las
+  secuencias. Leer el portapapeles solo se permite a las sesiones locales.
+- **Esc del teclado físico:** SwiftKey ve las teclas físicas antes que el terminal, y muchos teclados de
+  tableta envían Atrás en lugar de Esc. Ambos llegan al terminal enfocado; el Atrás de la barra de
+  navegación y el clic derecho del ratón siguen siendo «volver».
+- **Procesos al cerrar:** `:terminal` abre su propia sesión de procesos. Al cerrar la ventana se termina el
+  árbol entero de descendientes de la shell, comprobando que cada pid sigue siendo el mismo proceso.
+- **Licencias:** Neovim se distribuye bajo Apache 2.0 y la licencia de Vim (`tools/nvim/LICENSE-neovim.txt`);
+  LuaJIT, libuv, luv, utf8proc, unibilium y tree-sitter, bajo licencias MIT o similares.
+
 ### Segundo plano en Huawei
 
 Comprobado en una HUAWEI SLG-W09 con Android 12: el sistema congela la app unos 2 segundos después de
@@ -306,16 +361,19 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 ### Limitaciones conocidas
 
 - Con teclado físico, SwiftKey a veces devuelve teclas que ya ha escrito y salían dobles. `ImeEchoFilter` las
-  descarta. En la tablet no han vuelto a salir, pero el fallo tampoco se ha repetido desde entonces, así que
-  el filtro está sin confirmar. Si vuelve, copiar el registro: anota cada pulsación, sin el texto.
+  descarta; no han vuelto a salir en la tablet. El registro detallado de pulsaciones (`InputTrace`) se
+  retiró en la 1.4.0; está en el historial de git si hiciera falta.
 - Con el teclado en pantalla abierto y varias ventanas en horizontal, quedan bajas: conviene maximizar.
 - sshj 0.50 desactiva algoritmos antiguos como `ssh-rsa`; un servidor muy viejo puede no conectar.
 - Las transferencias interrumpidas no se reanudan.
 - Las llaves importadas no se pueden exportar desde la app.
 - Desde Android 10 no se pueden ejecutar archivos de `~`: `./script.sh` falla, pero `sh script.sh` funciona.
-  Neovim local, en la Fase 5, necesitará otra solución.
-- La shell local solo trae las órdenes de Android (toybox): no hay `vi`, y Android limita a 32 los procesos
-  hijos de la app. `/sdcard` no se ve desde la shell; se usa «Importar» y «Exportar».
+  Por eso los programas de la app van en el APK (ver las decisiones de la Fase 5), y no se pueden añadir otros.
+- La shell local solo trae las órdenes de Android (toybox) y Neovim: no hay `git`, `curl` ni gestor de
+  paquetes, y Android limita a 32 los procesos hijos de la app. `/sdcard` no se ve desde la shell; se usa
+  «Importar» y «Exportar».
+- Neovim no muestra imágenes (el emulador no implementa los protocolos de kitty ni sixel), y los plugins se
+  instalan a mano.
 - Desinstalar la app borra los perfiles y `~`: antes, exporta una copia de seguridad. Al instalar encima
   se conservan.
 - Solo se publica para arm64-v8a.
@@ -342,6 +400,10 @@ El APK de release se firma con la llave de `~/.config/terxminator/keystore.prope
 propiedad `-Pterxminator.signing=…`), con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`. Sin ese
 archivo sale sin firmar, como en la integración continua. La llave no está en el repositorio: si se pierde,
 las versiones nuevas no se podrán instalar encima de las anteriores.
+
+Neovim no se compila en el build normal: sus binarios y su runtime están en el repositorio. Para cambiar de
+versión o de opciones, `tools/nvim/build.sh` lo recompila todo (unos 5 minutos; necesita el NDK, el CMake
+3.31.5 del SDK, `gcc`, `make`, `python3` y red) y actualiza `tools/nvim/SHA256SUMS`.
 
 La integración continua (`.github/workflows/ci.yml`) ejecuta los tests, lint y las dos compilaciones en cada
 push y pull request a `dev` y `main`.
