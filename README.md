@@ -6,9 +6,8 @@ Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proy
 
 ## Estado actual
 
-**Versión 1.5.0: Fase 6, `aurx`, gestor de paquetes firmados. Implementada; falta probar la última entrega en
-la tablet.** La consulta del índice firmado y la instalación, comprobación y
-desinstalación de paquetes (entregas 1 y 2) ya se probaron en ella. La última añade repositorios por HTTPS.
+**Versión 1.5.0: Fase 6, `aurx`, gestor de paquetes firmados, aprobada el 24 de diciembre de 2026.** Consulta,
+instala, comprueba y desinstala paquetes de un índice firmado, el que viaja en la app u otro por HTTPS.
 
 La Fase 5 (Neovim local: Neovim 0.13.0 con su runtime completo, parsers de tree-sitter, configuración en
 `~/.config/nvim` y el portapapeles de Android) se aprobó el 22 de diciembre de 2026 como versión 1.4.0.
@@ -50,7 +49,7 @@ real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servido
 | Esc del teclado físico en Neovim | Confirmado en la tablet |
 | Cerrar una ventana termina también los procesos de `:terminal` | Confirmado en la tablet |
 | Gestor de paquetes `aurx`: consultar, instalar, comprobar y desinstalar paquetes firmados | Confirmado en la tablet |
-| `aurx` con un repositorio por HTTPS | Implementado; probado con tests contra un servidor local |
+| `aurx` con un repositorio por HTTPS | Confirmado en la tablet |
 
 ## Uso
 
