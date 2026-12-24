@@ -19,8 +19,13 @@ class AurxCliTest {
     private val repo by lazy { folder.newFolder("app") }
     private val serials by lazy { File(folder.root, "aurx/repos.json") }
 
-    private fun cli(trusted: List<String> = listOf(key.line)) =
-        AurxCli(AurxEngine(BundledSource { File(repo, it).inputStream() }, trusted, SerialStore(serials), appVersion = 6))
+    private fun cli(trusted: List<String> = listOf(key.line)): AurxCli {
+        val engine = AurxEngine(BundledSource { File(repo, it).inputStream() }, trusted, SerialStore(serials), appVersion = 6)
+        val packages = AurxPackages(
+            engine, File(folder.root, "home"), File(folder.root, "aurx"), { File("/libaurx.so") }, emptySet(), emptyList(),
+        )
+        return AurxCli(engine, packages)
+    }
 
     private fun bundle(content: String = indexJson().toString()) = writeSigned(repo, key, content)
 
@@ -82,9 +87,11 @@ class AurxCliTest {
         assertFails(Exit.USAGE, "un solo texto", run("search", "a", "b"))
         assertFails(Exit.USAGE, "necesita una ruta", run("search", "--index"))
         assertFails(Exit.USAGE, "rutas de la tablet", run("search", "--index", "https://example.org/index.json"))
-        for (command in listOf("install", "list", "remove", "verify")) {
-            assertFails(Exit.USAGE, "todavía no está disponible", run(command, "x"))
-        }
+        assertFails(Exit.USAGE, "necesita el nombre", run("install"))
+        assertFails(Exit.USAGE, "necesita el nombre", run("remove", "a", "b"))
+        assertFails(Exit.USAGE, "no admite nada más", run("list", "x"))
+        assertFails(Exit.USAGE, "un solo paquete", run("verify", "a", "b"))
+        assertFails(Exit.USAGE, "solo vale con install", run("remove", "x", "--backup"))
         val help = run("--help")
         assertEquals(Exit.OK, help.code)
         assertTrue("inspect <paquete>" in help.out)

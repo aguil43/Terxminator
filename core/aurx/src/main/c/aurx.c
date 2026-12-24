@@ -1,5 +1,8 @@
 // El comando `aurx` de la shell local. No decide nada: pasa sus argumentos a la app por el socket
 // $AURX_DIR/aurx.sock y muestra lo que responde. El protocolo está descrito en Protocol.kt.
+//
+// Llamado con otro nombre es el lanzador de un comando de paquete: Android no deja ejecutar los scripts de
+// la carpeta personal, así que abre con la shell del sistema el de $AURX_DIR/commands/<nombre>.
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <limits.h>
@@ -14,6 +17,11 @@
 
 #define MAX_FRAME 65536
 #define MAX_ANSWER 4096
+#define MAX_NAME 64
+// La cambian los tests al compilar para el PC; no se lee del entorno.
+#ifndef AURX_SHELL
+#define AURX_SHELL "/system/bin/sh"
+#endif
 
 static int fail(const char *message) {
     fprintf(stderr, "aurx: %s\n", message);
@@ -69,6 +77,41 @@ static int connect_to_app(const char *directory) {
     return fd;
 }
 
+// La regla de nombres de paquetes y comandos (Rules.kt): sin ella, el nombre podría salir de commands/.
+static int is_name(const char *name) {
+    size_t length = strlen(name);
+    if (length == 0 || length > MAX_NAME || strchr("._+-", name[0]) != NULL) return 0;
+    return strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789._+-") == length;
+}
+
+// Sustituye este proceso por la shell, sin crear otro. Solo vuelve si no puede.
+static int launch(const char *name, int argc, char **argv) {
+    if (!is_name(name)) {
+        fprintf(stderr, "aurx: «%s» no es el nombre de un comando\n", name);
+        return 127;
+    }
+    const char *directory = getenv("AURX_DIR");
+    if (directory == NULL || directory[0] == '\0') {
+        fprintf(stderr, "%s: falta AURX_DIR: ejecútalo en una shell de Terxminator\n", name);
+        return 127;
+    }
+    char script[PATH_MAX];
+    int length = snprintf(script, sizeof script, "%s/commands/%s", directory, name);
+    if (length < 0 || (size_t) length >= sizeof script || access(script, R_OK) != 0) {
+        fprintf(stderr, "%s: el comando ya no está instalado (mira «aurx list»)\n", name);
+        return 127;
+    }
+    char **arguments = calloc((size_t) argc + 2, sizeof *arguments);
+    if (arguments == NULL) return fail("sin memoria");
+    arguments[0] = "sh";
+    arguments[1] = script;
+    for (int i = 1; i < argc; i++) arguments[i + 1] = argv[i];
+    execv(AURX_SHELL, arguments);
+    fprintf(stderr, "%s: no se pudo abrir la shell: %s\n", name, strerror(errno));
+    free(arguments);
+    return 126;
+}
+
 // Si la app cierra antes de leerlo todo, lo que tenga que decir se lee igual después.
 static void send_request(int fd, int argc, char **argv) {
     char cwd[PATH_MAX];
@@ -98,6 +141,11 @@ static size_t read_answer(char *answer) {
 
 int main(int argc, char **argv) {
     static char data[MAX_FRAME];
+    const char *called = argc > 0 ? argv[0] : "aurx";
+    const char *slash = strrchr(called, '/');
+    if (slash != NULL) called = slash + 1;
+    if (strcmp(called, "aurx") != 0 && strcmp(called, "libaurx.so") != 0) return launch(called, argc, argv);
+
     signal(SIGPIPE, SIG_IGN); // una tubería cerrada se ve como error de escritura
 
     const char *directory = getenv("AURX_DIR");

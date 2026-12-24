@@ -65,6 +65,16 @@ class LocalToolsTest {
     }
 
     @Test
+    fun theLinksOfPackageCommandsAreNotTaken() {
+        bin.mkdirs()
+        // Un paquete instaló «vi» antes de que la app trajera un programa con ese nombre.
+        val link = File(bin, "vi").toPath()
+        Files.createSymbolicLink(link, File(libDir, "libaurx.so").toPath())
+        assertEquals(listOf("nvim", "vim"), linkTools(libDir, bin))
+        assertEquals(File(libDir, "libaurx.so"), target("vi"))
+    }
+
+    @Test
     fun aLibraryMissingFromTheApkLeavesNoBrokenLink() {
         assertEquals(emptyList<String>(), linkTools(libDir, bin, mapOf("lua" to "liblua.so")))
         assertFalse(Files.exists(File(bin, "lua").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))

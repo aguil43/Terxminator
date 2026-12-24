@@ -51,11 +51,16 @@ fun writeSigned(folder: File, key: TestKey, content: String = indexJson().toStri
 }
 
 /** Recoge lo que escribe un comando. */
-class RecordingIo : AurxIo {
+class RecordingIo(override val interactive: Boolean = true, private val answer: () -> String = { "" }) : AurxIo {
     val out = StringBuilder()
     val err = StringBuilder()
     override fun out(text: String) { out.appendLine(text) }
     override fun err(text: String) { err.appendLine(text) }
-    override fun ask(question: String) = ""
+    var questions = 0
+        private set
+    override fun ask(question: String): String {
+        questions++
+        return answer()
+    }
     override fun checkCancelled() = Unit
 }

@@ -59,10 +59,11 @@ val hostClient = tasks.register<Exec>("buildHostAurxClient") {
     val binary = temporaryDir.resolve("aurx")
     inputs.file(source)
     outputs.file(binary)
-    commandLine("cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-o", binary.path, source.path)
+    commandLine("cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DAURX_SHELL=\"/bin/sh\"", "-o", binary.path, source.path)
 }
 
 dependencies {
+    implementation(project(":core:session")) // HomePaths: el confinamiento a ~
     implementation(libs.bouncycastle.prov) // Ed25519: minSdk 28 no lo trae
 
     testImplementation(libs.junit)

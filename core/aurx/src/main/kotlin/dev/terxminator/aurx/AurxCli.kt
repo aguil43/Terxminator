@@ -12,6 +12,9 @@ interface AurxIo {
     /** Una línea de stderr. */
     fun err(text: String)
 
+    /** Si hay alguien que pueda contestar: stdin y stdout del cliente son un terminal. */
+    val interactive: Boolean
+
     /** Escribe [question] y devuelve la línea que se responda; vacía si no hay entrada. */
     fun ask(question: String): String
 
@@ -21,23 +24,26 @@ interface AurxIo {
 
 class AurxCancelled : RuntimeException()
 
-private val PENDING = setOf("install", "list", "remove", "verify")
-
 private val HELP = """
     Uso: aurx [opciones] <orden>
 
       search [texto]      busca paquetes por nombre o resumen
       inspect <paquete>   muestra los datos de un paquete
+      install <paquete>   instala, repara o actualiza un paquete
+      list                muestra los paquetes instalados
+      remove <paquete>    desinstala un paquete
+      verify [paquete]    comprueba los archivos instalados
 
     Opciones:
       --index <ruta>      usa ese index.json (con su .sig al lado)
       --key <archivo>     confía además en esa llave pública, solo esta vez
+      --backup            con install: respalda sin preguntar lo que haya que reemplazar
       --help              muestra esta ayuda
 """.trimIndent()
 
 private class Usage(message: String) : Exception(message)
 
-class AurxCli(private val engine: AurxEngine) {
+class AurxCli(private val engine: AurxEngine, private val packages: AurxPackages) {
     /** [directory] es la carpeta desde la que se llamó. Devuelve el código de salida. */
     fun run(args: List<String>, directory: File, io: AurxIo): Int = try {
         dispatch(args, directory, io)
@@ -55,6 +61,7 @@ class AurxCli(private val engine: AurxEngine) {
     private fun dispatch(args: List<String>, directory: File, io: AurxIo): Int {
         var index: File? = null
         var key: File? = null
+        var backup = false
         val words = mutableListOf<String>()
         val rest = args.iterator()
 
@@ -73,27 +80,36 @@ class AurxCli(private val engine: AurxEngine) {
                 }
                 "--index" -> index = path(arg)
                 "--key" -> key = path(arg)
+                "--backup" -> backup = true
                 else -> if (arg.startsWith("-")) throw Usage("opción desconocida: $arg") else words += arg
             }
         }
         if (words.isEmpty()) throw Usage("falta la orden")
         val command = words.first()
         val operands = words.drop(1)
-        if (command in PENDING) {
-            io.err("aurx: «$command» todavía no está disponible")
-            return Exit.USAGE
-        }
+        if (backup && command != "install") throw Usage("--backup solo vale con install")
         fun load() = engine.load(index, key, io::checkCancelled)
+        fun name() = operands.singleOrNull() ?: throw Usage("$command necesita el nombre de un paquete")
         when (command) {
             "search" -> {
                 if (operands.size > 1) throw Usage("search admite un solo texto")
                 search(load(), operands.firstOrNull().orEmpty(), io)
             }
             "inspect" -> {
-                val name = operands.singleOrNull() ?: throw Usage("inspect necesita el nombre de un paquete")
+                val name = name()
                 val entry = load().packages.find { it.name == name }
                     ?: throw AurxException(Exit.ERROR, "No hay ningún paquete «$name»")
                 inspect(entry, io)
+            }
+            "install" -> packages.install(name(), index, key, backup, io)
+            "remove" -> packages.remove(name(), io)
+            "list" -> {
+                if (operands.isNotEmpty()) throw Usage("list no admite nada más")
+                packages.list(io)
+            }
+            "verify" -> {
+                if (operands.size > 1) throw Usage("verify admite un solo paquete")
+                return packages.verify(operands.firstOrNull(), io)
             }
             else -> throw Usage("orden desconocida: $command")
         }

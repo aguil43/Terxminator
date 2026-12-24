@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.system.ErrnoException
 import dev.terxminator.aurx.AurxCli
 import dev.terxminator.aurx.AurxEngine
+import dev.terxminator.aurx.AurxException
+import dev.terxminator.aurx.AurxPackages
 import dev.terxminator.aurx.BundledSource
 import dev.terxminator.aurx.SerialStore
 import dev.terxminator.aurx.TRUSTED_KEYS
@@ -166,24 +168,47 @@ class TerxApp : Application() {
     /** La ruta real, como la de HOME. */
     private val aurxDirectory by lazy { File(filesDir, "aurx").let { runCatching { it.canonicalFile }.getOrDefault(it) } }
 
-    private val aurxServer by lazy {
-        val engine = AurxEngine(
+    private val aurxEngine by lazy {
+        AurxEngine(
             bundled = BundledSource { assets.open("aurx/$it") },
             trustedKeys = TRUSTED_KEYS,
             serials = SerialStore(File(aurxDirectory, "repos.json")),
             appVersion = packageManager.getPackageInfo(packageName, 0).longVersionCode,
         )
-        val cli = AurxCli(engine)
+    }
+
+    private val aurxPackages by lazy {
+        AurxPackages(
+            engine = aurxEngine,
+            // La misma ruta real que HOME.
+            home = homeDirectory(this).let { runCatching { it.canonicalFile }.getOrDefault(it) },
+            state = aurxDirectory,
+            client = { File(applicationInfo.nativeLibraryDir, "libaurx.so") },
+            reservedCommands = LOCAL_TOOLS.keys,
+            systemPath = (System.getenv("PATH") ?: "/system/bin:/system/xbin").split(':').map(::File),
+        )
+    }
+
+    private val aurxServer by lazy {
+        val cli = AurxCli(aurxEngine, aurxPackages)
         AurxServer(aurxDirectory) { request, io -> cli.run(request.args, File(request.directory), io) }
     }
 
     /**
-     * Enlaces de los programas, servidor de `aurx` y runtime de Neovim, con sus parsers. Si algo falla, la
-     * shell arranca igual: solo `aurx` no respondería o Neovim quedaría sin ayuda ni sintaxis.
+     * Enlaces de los programas y de los comandos de paquetes, servidor de `aurx` y runtime de Neovim, con sus
+     * parsers. Si algo falla, la shell arranca igual: solo `aurx` no respondería o Neovim quedaría sin ayuda
+     * ni sintaxis.
      */
     private fun prepareLocalTools(paths: LocalPaths) {
         val libDir = File(applicationInfo.nativeLibraryDir)
         linkTools(libDir, paths.bin)
+        try {
+            aurxPackages.openShell().forEach { Diagnostics.log("aurx: $it") }
+        } catch (e: IOException) {
+            Diagnostics.log("aurx: ${e.message}")
+        } catch (e: AurxException) {
+            Diagnostics.log("aurx: ${e.message}")
+        }
         try {
             aurxServer.start()
         } catch (e: IOException) {

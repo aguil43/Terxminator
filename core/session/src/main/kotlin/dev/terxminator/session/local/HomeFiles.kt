@@ -21,12 +21,10 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
 
-/**
- * La carpeta personal de la shell local. Las rutas empiezan por `~`, como en la shell, y nunca salen de
- * ella: ni con `..`, ni siguiendo un enlace hacia el resto de los datos de la app.
- */
+/** La carpeta personal de la shell local, confinada como dice [HomePaths]. */
 class HomeFiles(home: File, io: CoroutineDispatcher = Dispatchers.IO) : FileAccess(io) {
     private val root: Path = home.toPath()
+    private val paths = HomePaths(root)
 
     /** La shell puede haberla borrado. */
     override suspend fun home(): String = call {
@@ -128,21 +126,9 @@ class HomeFiles(home: File, io: CoroutineDispatcher = Dispatchers.IO) : FileAcce
         }
     }
 
-    /** Destino final de una ruta que existe, siguiendo enlaces. */
-    private fun real(path: String): Path {
-        val target = unchecked(path).toRealPath()
-        if (!target.startsWith(root.toRealPath())) throw IOException("Fuera de la carpeta personal: $path")
-        return target
-    }
-
-    /** El elemento en sí, sin seguirlo si es un enlace; puede no existir. */
-    private fun entry(path: String): Path = real(path.substringBeforeLast('/')).resolve(requireSafeName(path.substringAfterLast('/')))
-
-    private fun unchecked(path: String): Path = when {
-        path == HOME -> root
-        path.startsWith("$HOME/") -> root.resolve(path.removePrefix("$HOME/"))
-        else -> throw IOException("Fuera de la carpeta personal: $path")
-    }
+    private fun real(path: String) = paths.real(path)
+    private fun entry(path: String) = paths.entry(path)
+    private fun unchecked(path: String) = paths.unchecked(path)
 
     /** El mensaje de estas excepciones es solo la ruta, y completa. */
     private inline fun <T> explaining(block: () -> T): T = try {
@@ -170,5 +156,5 @@ class HomeFiles(home: File, io: CoroutineDispatcher = Dispatchers.IO) : FileAcce
         else -> EntryType.OTHER
     }
 
-    companion object { const val HOME = "~" }
+    companion object { const val HOME = HomePaths.HOME }
 }

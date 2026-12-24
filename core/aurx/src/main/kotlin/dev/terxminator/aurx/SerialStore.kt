@@ -4,8 +4,6 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /**
  * El último `serial` visto de cada repositorio, en [file] (repos.json): un índice antiguo, aunque esté
@@ -27,13 +25,7 @@ class SerialStore(private val file: File) {
         }
         if (serial == known) return
         serials.put(repository, serial)
-        file.parentFile?.mkdirs()
-        val temporary = File(file.path + ".tmp")
-        temporary.outputStream().use {
-            it.write(serials.toString().toByteArray())
-            it.fd.sync()
-        }
-        Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        writeAtomically(file, serials.toString())
     }
 
     private fun read(): JSONObject {

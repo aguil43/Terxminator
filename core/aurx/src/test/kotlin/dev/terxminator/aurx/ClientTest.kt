@@ -12,6 +12,7 @@ import java.net.StandardProtocolFamily
 import java.net.SocketAddress
 import java.nio.channels.Channels
 import java.nio.channels.ServerSocketChannel
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -129,6 +130,60 @@ class ClientTest {
         val result = client("search").result()
         assertEquals(1, result.code)
         assertTrue(result.err, "Terxminator no responde" in result.err)
+    }
+
+    /** Un comando de paquete: un enlace con su nombre al cliente, como en ~/.local/bin. */
+    private fun command(name: String, vararg args: String, directory: String? = folder.root.path): Result {
+        val link = File(folder.newFolder(), name).toPath()
+        Files.createSymbolicLink(link, File(System.getProperty("aurx.client")).toPath())
+        val builder = ProcessBuilder(link.toString(), *args).directory(folder.root)
+        builder.environment().remove("AURX_DIR")
+        if (directory != null) builder.environment()["AURX_DIR"] = directory
+        return builder.start().also { process -> opened += AutoCloseable { process.destroyForcibly() } }.result()
+    }
+
+    private fun installScript(name: String, text: String) {
+        val script = folder.newFile().apply { writeText(text) } // sin permiso de ejecución, como en la tablet
+        File(folder.root, "commands").mkdirs()
+        Files.createSymbolicLink(File(folder.root, "commands/$name").toPath(), script.toPath())
+    }
+
+    @Test
+    fun underAnotherNameItRunsThatScriptWithTheShell() {
+        installScript("notas", "printf '[%s]' \"$@\"; echo $$; exit 7\n")
+        val result = command("notas", "add", "dos palabras", "", "--help")
+        assertEquals(result.err, 7, result.code)
+        assertTrue(result.out, result.out.startsWith("[add][dos palabras][][--help]"))
+    }
+
+    @Test
+    fun theScriptRunsInTheSameProcess() {
+        installScript("yo", "echo $$\n")
+        val link = File(folder.root, "yo").toPath()
+        Files.createSymbolicLink(link, File(System.getProperty("aurx.client")).toPath())
+        val builder = ProcessBuilder(link.toString())
+        builder.environment()["AURX_DIR"] = folder.root.path
+        val process = builder.start()
+        // Java 9+: el android.jar con el que se compila no tiene Process.pid().
+        val pid = Process::class.java.getMethod("pid").invoke(process) as Long
+        assertEquals("$pid\n", process.result().out)
+    }
+
+    @Test
+    fun aCommandThatCannotBeRunExitsWith127() {
+        fun assert127(message: String, result: Result) {
+            assertEquals(result.err, 127, result.code)
+            assertTrue(result.err, message in result.err)
+        }
+        assert127("ya no está instalado", command("nada"))
+        installScript("roto", "echo\n")
+        File(folder.root, "commands/roto").canonicalFile.delete()
+        assert127("ya no está instalado", command("roto"))
+        assert127("falta AURX_DIR", command("notas", directory = null))
+        installScript("Mayus", "echo\n")
+        assert127("no es el nombre", command("Mayus"))
+        assert127("no es el nombre", command("-x"))
+        assert127("no es el nombre", command("a".repeat(65)))
     }
 
     @Test

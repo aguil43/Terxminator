@@ -5,7 +5,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -16,7 +20,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
 class ProtocolTest {
+    @get:Rule val folder = TemporaryFolder()
     @get:Rule val timeout: Timeout = Timeout(30, TimeUnit.SECONDS)
 
     private fun frames(vararg frames: Pair<Char, String>): ByteArray {
@@ -121,6 +128,42 @@ class ProtocolTest {
         client.flush()
         server.join()
         assertEquals("s", answer)
+    }
+
+    @Test
+    fun knowsWhetherSomeoneCanAnswer() {
+        var interactive = false
+        serve(request()) { _, io -> interactive = io.interactive; 0 }
+        assertTrue(interactive)
+        serve(PREFACE.toByteArray() + frames('D' to "/", 'T' to "0", 'G' to "")) { _, io -> interactive = io.interactive; 0 }
+        assertFalse(interactive)
+    }
+
+    @Test
+    fun cancellingAtTheInstallQuestionChangesNothing() {
+        val tablet = Tablet(folder.newFolder())
+        tablet.publish(files = mapOf("a" to "1"))
+        tablet.write("a", "mío")
+        val before = tablet.snapshot()
+        val cli = tablet.engine().first
+        val client = PipedOutputStream()
+        val input = PipedInputStream(client)
+        val replied = PipedInputStream(1 shl 16)
+        val output = PipedOutputStream(replied)
+        client.write(request("install", "demo"))
+        val server = thread {
+            serveAurx(input, output, closeInput = {}) { request, io -> cli.run(request.args, tablet.root, io) }
+        }
+        val source = DataInputStream(replied)
+        do {
+            val type = source.read().toChar()
+            source.readFully(ByteArray(source.readInt()))
+        } while (type != 'Q')
+        client.close() // Ctrl+C
+        server.join()
+        assertEquals(before, tablet.snapshot())
+        tablet.assertSettled()
+        assertEquals("No hay ningún paquete instalado.\n", tablet.run("list", cli = cli).out)
     }
 
     /** El cliente se va (o envía algo que no toca) mientras se trabaja sin escribir nada. */

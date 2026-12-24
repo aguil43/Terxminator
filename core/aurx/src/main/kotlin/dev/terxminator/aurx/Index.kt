@@ -34,7 +34,6 @@ const val HOME_OVERLAY = "home_overlay"
 private const val SCHEMA = 1L
 private const val MAX_SIZE = 50L * 1024 * 1024
 private const val MAX_INSTALLED_SIZE = 200L * 1024 * 1024
-private val SHA256 = Regex("[0-9a-f]{64}")
 private val TYPE = Regex("[a-z0-9_]{1,32}")
 
 /**
@@ -52,7 +51,7 @@ fun parseIndex(bytes: ByteArray): Index {
     } catch (_: CharacterCodingException) {
         invalid("no es UTF-8")
     }
-    val fields = Fields(root, "")
+    val fields = Fields(root, "", ::invalid)
     if (fields.number("schema") != SCHEMA) {
         invalid("usa un formato que esta versión no entiende; actualiza Terxminator")
     }
@@ -64,7 +63,7 @@ fun parseIndex(bytes: ByteArray): Index {
     }
     val list = fields.required("packages") as? JSONArray ?: fields.wrong("packages")
     val packages = (0 until list.length()).map {
-        parsePackage(Fields(list.opt(it) as? JSONObject ?: fields.wrong("packages"), "packages[$it]."))
+        parsePackage(Fields(list.opt(it) as? JSONObject ?: fields.wrong("packages"), "packages[$it].", ::invalid))
     }
     if (packages.distinctBy { it.name }.size != packages.size) invalid("hay paquetes repetidos")
     return Index(fields.name("repository"), fields.number("serial"), generated, packages)
@@ -84,7 +83,7 @@ private fun parsePackage(fields: Fields): PackageEntry {
     val path = inner.text("path", 255)
     if (!Rules.isRelativePath(path)) inner.wrong("path")
     val sha256 = inner.text("sha256", 64)
-    if (!SHA256.matches(sha256)) inner.wrong("sha256")
+    if (!Rules.isSha256(sha256)) inner.wrong("sha256")
     val archive = Archive(path, sha256, inner.number("size", MAX_SIZE), inner.number("installed_size", MAX_INSTALLED_SIZE))
 
     val commands = if (!fields.has("commands")) {
@@ -103,8 +102,8 @@ private fun parsePackage(fields: Fields): PackageEntry {
     )
 }
 
-/** Campos de un objeto JSON, sin las conversiones automáticas de org.json. */
-private class Fields(private val json: JSONObject, private val where: String) {
+/** Campos de un objeto JSON, sin las conversiones automáticas de org.json. [invalid] rechaza el archivo. */
+internal class Fields(private val json: JSONObject, private val where: String, private val invalid: (String) -> Nothing) {
     fun has(key: String) = json.has(key)
 
     fun keys(): List<String> = json.keys().asSequence().toList()
@@ -121,14 +120,17 @@ private class Fields(private val json: JSONObject, private val where: String) {
 
     fun name(key: String) = text(key, 64).also { if (!Rules.isName(it)) wrong(key) }
 
-    /** Entero positivo. */
-    fun number(key: String, max: Long = Long.MAX_VALUE): Long {
+    /** Entero entre [min] y [max]. */
+    fun number(key: String, max: Long = Long.MAX_VALUE, min: Long = 1): Long {
         val value = required(key)
         if (value !is Int && value !is Long) wrong(key)
-        return (value as Number).toLong().also { if (it < 1 || it > max) wrong(key) }
+        return (value as Number).toLong().also { if (it < min || it > max) wrong(key) }
     }
 
-    fun child(key: String) = Fields(required(key) as? JSONObject ?: wrong(key), "$where$key.")
+    fun child(key: String) = item(required(key) as? JSONObject ?: wrong(key), "$key.")
+
+    /** Los campos de [value], que está dentro de este objeto. */
+    fun item(value: JSONObject, name: String) = Fields(value, "$where$name", invalid)
 }
 
 private fun invalid(reason: String): Nothing = throw AurxException(Exit.ERROR, "Índice no válido: $reason")

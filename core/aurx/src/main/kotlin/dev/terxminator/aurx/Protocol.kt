@@ -83,6 +83,7 @@ fun serveAurx(
         connection.finish("aurx: petición no válida", Exit.ERROR)
         return
     }
+    connection.interactive = request.terminal
     val reader = thread(name = "aurx-entrada", isDaemon = true) { connection.listen(source) }
     try {
         val code = try {
@@ -107,6 +108,8 @@ fun serveAurx(
 
 private class Connection(private val output: DataOutputStream) : AurxIo {
     private class Answer(val text: String?) // null: el cliente ya no está
+
+    override var interactive = false
 
     private val answers = LinkedBlockingQueue<Answer>()
 

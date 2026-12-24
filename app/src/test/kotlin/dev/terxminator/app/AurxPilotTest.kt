@@ -2,18 +2,28 @@ package dev.terxminator.app
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import dev.terxminator.aurx.AurxCli
+import dev.terxminator.aurx.AurxEngine
+import dev.terxminator.aurx.AurxIo
+import dev.terxminator.aurx.AurxPackages
+import dev.terxminator.aurx.BundledSource
+import dev.terxminator.aurx.Exit
 import dev.terxminator.aurx.PublicKey
+import dev.terxminator.aurx.SerialStore
 import dev.terxminator.aurx.TRUSTED_KEYS
 import dev.terxminator.aurx.parseIndex
 import dev.terxminator.aurx.verifyIndex
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
@@ -21,6 +31,8 @@ import java.util.zip.ZipFile
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class AurxPilotTest {
+    @get:Rule val folder = TemporaryFolder()
+
     private val assets = File("src/main/assets/aurx")
     private val port = File("../tools/aurx/piloto")
     private val index by lazy { parseIndex(File(assets, "index.json").readBytes()) }
@@ -52,6 +64,39 @@ class AurxPilotTest {
         assertEquals(sources.keys.toList(), entries.keys.toList())
         sources.forEach { (entry, source) -> assertArrayEquals(entry, File(port, "src/$source").readBytes(), entries[entry]) }
         pilot.commands.values.forEach { assertTrue(it, "home/$it" in entries) }
+    }
+
+    /** El piloto de verdad, con su firma de verdad, de principio a fin. */
+    @Test
+    fun itInstallsVerifiesAndUninstalls() {
+        val root = folder.root.canonicalFile
+        val home = File(root, "home").apply { mkdirs() }
+        val state = File(root, "aurx")
+        val engine = AurxEngine(
+            BundledSource { File(assets, it).inputStream() }, TRUSTED_KEYS, SerialStore(File(state, "repos.json")), 6,
+        )
+        val cli = AurxCli(engine, AurxPackages(engine, home, state, { File("/lib/libaurx.so") }, LOCAL_TOOLS.keys, emptyList()))
+        val output = StringBuilder()
+        val io = object : AurxIo {
+            override val interactive = false
+            override fun out(text: String) { output.appendLine(text) }
+            override fun err(text: String) { output.appendLine(text) }
+            override fun ask(question: String) = ""
+            override fun checkCancelled() = Unit
+        }
+        fun run(vararg args: String) = assertEquals(output.toString(), Exit.OK, cli.run(args.toList(), root, io))
+
+        run("install", "mksh-utils")
+        for (source in listOf("notas.sh", "extraer.sh")) {
+            assertArrayEquals(File(port, "src/$source").readBytes(), File(home, ".local/share/mksh-utils/$source").readBytes())
+        }
+        assertEquals(File("/lib/libaurx.so").toPath(), Files.readSymbolicLink(File(home, ".local/bin/notas").toPath()))
+        assertTrue(File(state, "commands/extraer").isFile)
+        run("verify")
+        run("list")
+        assertTrue(output.toString(), "mksh-utils 1.0.0-1  piloto" in output)
+        run("remove", "mksh-utils")
+        assertEquals(listOf(".local", ".local/bin"), home.walk().drop(1).map { it.relativeTo(home).path }.toList())
     }
 
     @Test

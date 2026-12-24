@@ -9,7 +9,7 @@ internal const val MAX_LINE_FILE = 1024
 private const val INDEX = "index.json"
 
 /**
- * El gestor de paquetes: de momento, abrir un índice firmado y consultarlo. [bundled] es el índice que
+ * Los repositorios: abrir un índice firmado. [bundled] es el índice que
  * viaja en la app; [trustedKeys], las líneas de las llaves de confianza; [appVersion], su versionCode.
  */
 class AurxEngine(
@@ -25,7 +25,7 @@ class AurxEngine(
      */
     fun load(index: File?, key: File?, checkCancelled: () -> Unit = {}): Index {
         val keys = trustedKeys.map(PublicKey::parse) + listOfNotNull(key?.let { readKey(it, checkCancelled) })
-        val source = if (index == null) bundled else FolderSource(index.absoluteFile.parentFile ?: File("/"))
+        val source = source(index)
         val name = index?.name ?: INDEX
         val data = source.read(name, MAX_INDEX, checkCancelled)
             ?: fail("No existe el índice: ${index?.path ?: name}")
@@ -35,6 +35,10 @@ class AurxEngine(
         checkCancelled()
         return parseIndex(data).also { if (index == null) serials.accept(it.repository, it.serial) }
     }
+
+    /** De donde salen los paquetes de [load]: las rutas del índice son relativas a él. */
+    fun source(index: File?): PackageSource =
+        if (index == null) bundled else FolderSource(index.absoluteFile.parentFile ?: File("/"))
 
     /** Lo que impide usar [entry] con esta versión de la app, o null. */
     fun incompatibility(entry: PackageEntry): String? =
