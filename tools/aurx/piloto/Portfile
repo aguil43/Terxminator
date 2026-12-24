@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "mksh-utils",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "revision": 1,
   "type": "home_overlay",
   "summary": "Notas rápidas y extracción de archivos desde la shell",

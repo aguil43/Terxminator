@@ -22,13 +22,16 @@ class Tablet(val root: File) {
     val state = File(root, "aurx")
     val outside = File(root, "databases").apply { mkdirs() }
     val system = File(root, "system").apply { mkdirs() }
-    private val repo = File(root, "repo").apply { mkdirs() }
+    val repo = File(root, "repo").apply { mkdirs() }
     private val key = TestKey()
     private val published = LinkedHashMap<String, JSONObject>()
     var client = File(root, "lib/libaurx.so")
 
     /** Se llama antes de cada cambio en disco. */
     var checkpoint: () -> Unit = {}
+
+    /** El reloj del progreso de las descargas. */
+    var nanos: () -> Long = System::nanoTime
 
     /** Deja [name] en el índice con esos archivos (ruta en ~ → contenido). */
     fun publish(
@@ -50,15 +53,15 @@ class Tablet(val root: File) {
     }
 
     /** Un motor nuevo, como el de un proceso recién arrancado. */
-    fun engine(): Pair<AurxCli, AurxPackages> {
+    fun engine(https: Https = Https()): Pair<AurxCli, AurxPackages> {
         val engine = AurxEngine(
             BundledSource { File(repo, it).inputStream() }, listOf(key.line), SerialStore(File(state, "repos.json")), 6,
         )
         val packages = AurxPackages(
             engine, home, state, { client }, setOf("aurx", "nvim"), listOf(system),
-            clock = { LocalDateTime.of(2026, 12, 22, 10, 30, 0) }, checkpoint = { checkpoint() },
+            clock = { LocalDateTime.of(2026, 12, 22, 10, 30, 0) }, checkpoint = { checkpoint() }, nanos = { nanos() },
         )
-        return AurxCli(engine, packages) to packages
+        return AurxCli(engine, packages, https) to packages
     }
 
     private val running by lazy { engine().first }

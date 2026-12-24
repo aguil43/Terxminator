@@ -24,8 +24,8 @@ android {
         // Con targetSdk 37 conectar a hosts de la LAN exige el permiso ACCESS_LOCAL_NETWORK:
         // subirlo implica pedir ese permiso en tiempo de ejecución.
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.5.0"
         // Solo la arquitectura de la tablet (y de casi todas las actuales): el APK pesa mucho menos.
         ndk { abiFilters += "arm64-v8a" }
     }

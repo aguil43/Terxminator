@@ -19,16 +19,16 @@ class AurxEngine(
     private val appVersion: Long,
 ) {
     /**
-     * El índice de la app o, si se da [index], el de ese archivo, con su `.sig` al lado. [key] añade una
-     * llave de confianza solo esta vez. La firma se comprueba antes de interpretar nada. Los índices de
-     * [index] son de pruebas: no comprueban ni guardan el serial.
+     * El índice de la app o, si se da [index], ese, con su `.sig` al lado. [key] añade una llave de confianza
+     * solo esta vez. La firma se comprueba antes de interpretar nada. Los índices de [index] son de pruebas:
+     * no comprueban ni guardan el serial.
      */
-    fun load(index: File?, key: File?, checkCancelled: () -> Unit = {}): Index {
+    fun load(index: IndexLocation?, key: File?, checkCancelled: () -> Unit = {}): Index {
         val keys = trustedKeys.map(PublicKey::parse) + listOfNotNull(key?.let { readKey(it, checkCancelled) })
         val source = source(index)
         val name = index?.name ?: INDEX
         val data = source.read(name, MAX_INDEX, checkCancelled)
-            ?: fail("No existe el índice: ${index?.path ?: name}")
+            ?: fail("No existe el índice: ${index?.label ?: name}")
         val signature = source.read("$name.sig", MAX_LINE_FILE, checkCancelled)
             ?: throw AurxException(Exit.UNTRUSTED, "Falta la firma del índice ($name.sig)")
         verifyIndex(data, signature.decodeToString(), keys)
@@ -37,8 +37,7 @@ class AurxEngine(
     }
 
     /** De donde salen los paquetes de [load]: las rutas del índice son relativas a él. */
-    fun source(index: File?): PackageSource =
-        if (index == null) bundled else FolderSource(index.absoluteFile.parentFile ?: File("/"))
+    fun source(index: IndexLocation?): PackageSource = index?.source ?: bundled
 
     /** Lo que impide usar [entry] con esta versión de la app, o null. */
     fun incompatibility(entry: PackageEntry): String? =
@@ -56,14 +55,20 @@ class AurxEngine(
 
     /** Null si no está. El límite se mide al leer, no por el tamaño que declare el archivo. */
     private fun PackageSource.read(path: String, max: Int, checkCancelled: () -> Unit): ByteArray? = try {
-        open(path).use { input ->
+        fun tooLarge(): Nothing = fail("$path es demasiado grande (máximo ${max / 1024} KB)")
+        val stream = try {
+            open(path, max.toLong())
+        } catch (_: TooLarge) {
+            tooLarge()
+        }
+        stream.use { input ->
             val all = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             while (true) {
                 checkCancelled()
                 val count = input.read(buffer)
                 if (count < 0) break
-                if (all.size() + count > max) fail("$path es demasiado grande (máximo ${max / 1024} KB)")
+                if (all.size() + count > max) tooLarge()
                 all.write(buffer, 0, count)
             }
             all.toByteArray()

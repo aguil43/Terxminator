@@ -86,7 +86,14 @@ class AurxCliTest {
         assertFails(Exit.USAGE, "necesita el nombre", run("inspect"))
         assertFails(Exit.USAGE, "un solo texto", run("search", "a", "b"))
         assertFails(Exit.USAGE, "necesita una ruta", run("search", "--index"))
-        assertFails(Exit.USAGE, "rutas de la tablet", run("search", "--index", "https://example.org/index.json"))
+        for (url in listOf(
+            "http://example.org/index.json", "ftp://example.org/index.json", "file:///index.json",
+            "https://yo@example.org/index.json", "https://example.org/index.json?a=1", "https://example.org/index.json#a",
+            "https://example.org/otro.json", "https:///index.json", "https://example.org/a b/index.json",
+        )) {
+            assertFails(Exit.USAGE, "https://…/index.json", run("search", "--index", url))
+        }
+        assertFails(Exit.USAGE, "rutas de la tablet", run("search", "--key", "https://example.org/aurx.pub"))
         assertFails(Exit.USAGE, "necesita el nombre", run("install"))
         assertFails(Exit.USAGE, "necesita el nombre", run("remove", "a", "b"))
         assertFails(Exit.USAGE, "no admite nada más", run("list", "x"))

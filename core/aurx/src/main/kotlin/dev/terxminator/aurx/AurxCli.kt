@@ -20,6 +20,15 @@ interface AurxIo {
 
     /** Lanza [AurxCancelled] si ya no hay quien espere el resultado. */
     fun checkCancelled()
+
+    /**
+     * Si se cancela mientras tanto, se llama a [close] desde otro hilo, para desbloquear lo que esté
+     * esperando; ya cancelado, se llama al momento. Cerrar lo que devuelve lo desregistra.
+     */
+    fun onCancel(close: () -> Unit): AutoCloseable = AutoCloseable {}
+
+    /** Reescribe la línea de estado, en stderr; vacía, la borra. */
+    fun status(text: String) = Unit
 }
 
 class AurxCancelled : RuntimeException()
@@ -35,7 +44,7 @@ private val HELP = """
       verify [paquete]    comprueba los archivos instalados
 
     Opciones:
-      --index <ruta>      usa ese index.json (con su .sig al lado)
+      --index <ruta|url>  usa ese index.json, de la tablet o https (con su .sig al lado)
       --key <archivo>     confía además en esa llave pública, solo esta vez
       --backup            con install: respalda sin preguntar lo que haya que reemplazar
       --help              muestra esta ayuda
@@ -43,7 +52,11 @@ private val HELP = """
 
 private class Usage(message: String) : Exception(message)
 
-class AurxCli(private val engine: AurxEngine, private val packages: AurxPackages) {
+class AurxCli(
+    private val engine: AurxEngine,
+    private val packages: AurxPackages,
+    private val https: Https = Https(),
+) {
     /** [directory] es la carpeta desde la que se llamó. Devuelve el código de salida. */
     fun run(args: List<String>, directory: File, io: AurxIo): Int = try {
         dispatch(args, directory, io)
@@ -59,18 +72,18 @@ class AurxCli(private val engine: AurxEngine, private val packages: AurxPackages
     }
 
     private fun dispatch(args: List<String>, directory: File, io: AurxIo): Int {
-        var index: File? = null
+        var indexArgument: String? = null
         var key: File? = null
         var backup = false
         val words = mutableListOf<String>()
         val rest = args.iterator()
 
-        fun path(option: String): File {
+        fun value(option: String): String {
             val value = if (rest.hasNext()) rest.next() else ""
             if (value.isEmpty()) throw Usage("$option necesita una ruta")
-            if ("://" in value) throw Usage("$option solo admite rutas de la tablet")
-            return File(value).let { if (it.isAbsolute) it else File(directory, value) }
+            return value
         }
+        fun file(value: String) = File(value).let { if (it.isAbsolute) it else File(directory, value) }
 
         while (rest.hasNext()) {
             when (val arg = rest.next()) {
@@ -78,8 +91,12 @@ class AurxCli(private val engine: AurxEngine, private val packages: AurxPackages
                     io.out(HELP)
                     return Exit.OK
                 }
-                "--index" -> index = path(arg)
-                "--key" -> key = path(arg)
+                "--index" -> indexArgument = value(arg)
+                "--key" -> {
+                    val path = value(arg)
+                    if ("://" in path) throw Usage("--key solo admite rutas de la tablet")
+                    key = file(path)
+                }
                 "--backup" -> backup = true
                 else -> if (arg.startsWith("-")) throw Usage("opción desconocida: $arg") else words += arg
             }
@@ -88,6 +105,17 @@ class AurxCli(private val engine: AurxEngine, private val packages: AurxPackages
         val command = words.first()
         val operands = words.drop(1)
         if (backup && command != "install") throw Usage("--backup solo vale con install")
+        val index = indexArgument?.let { argument ->
+            if ("://" in argument) {
+                val url = indexUrl(argument) ?: throw Usage(
+                    "--index solo admite una ruta de la tablet o https://…/index.json, sin usuario, ? ni #",
+                )
+                IndexLocation(HttpsSource(url, io, https), "index.json", argument)
+            } else {
+                val file = file(argument)
+                IndexLocation(FolderSource(file.absoluteFile.parentFile ?: File("/")), file.name, file.path)
+            }
+        }
         fun load() = engine.load(index, key, io::checkCancelled)
         fun name() = operands.singleOrNull() ?: throw Usage("$command necesita el nombre de un paquete")
         when (command) {
@@ -131,7 +159,7 @@ class AurxCli(private val engine: AurxEngine, private val packages: AurxPackages
         io.out("Resumen: ${entry.summary}")
         io.out("Licencia: ${entry.license}")
         entry.homepage?.let { io.out("Web: $it") }
-        io.out("Descarga: ${size(entry.archive.size)} (instalado: ${size(entry.archive.installedSize)})")
+        io.out("Descarga: ${formatSize(entry.archive.size)} (instalado: ${formatSize(entry.archive.installedSize)})")
         io.out("SHA-256: ${entry.archive.sha256}")
         if (entry.commands.isNotEmpty()) {
             io.out("Comandos:")
@@ -139,13 +167,13 @@ class AurxCli(private val engine: AurxEngine, private val packages: AurxPackages
         }
         engine.incompatibility(entry)?.let { io.err("Aviso: $it.") }
     }
+}
 
-    private fun size(bytes: Long): String {
-        val spanish = Locale.forLanguageTag("es")
-        return when {
-            bytes < 1024 -> "$bytes B"
-            bytes < 1024 * 1024 -> String.format(spanish, "%.1f KB", bytes / 1024.0)
-            else -> String.format(spanish, "%.1f MB", bytes / (1024.0 * 1024))
-        }
+internal fun formatSize(bytes: Long): String {
+    val spanish = Locale.forLanguageTag("es")
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> String.format(spanish, "%.1f KB", bytes / 1024.0)
+        else -> String.format(spanish, "%.1f MB", bytes / (1024.0 * 1024))
     }
 }

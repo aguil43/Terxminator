@@ -1,23 +1,23 @@
 {
   "schema": 1,
   "repository": "piloto",
-  "serial": 1,
-  "generated": "2026-12-22T00:00:00Z",
+  "serial": 2,
+  "generated": "2026-12-24T00:00:00Z",
   "packages": [
     {
       "name": "mksh-utils",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "revision": 1,
       "type": "home_overlay",
       "summary": "Notas rápidas y extracción de archivos desde la shell",
       "license": "MIT",
       "homepage": "https://github.com/aguil43/Terxminator",
-      "min_app": 6,
+      "min_app": 7,
       "archive": {
-        "path": "packages/mksh-utils-1.0.0-1.zip",
-        "sha256": "184e845c496c9c345e5f0e36c0d242bb6e3420243904d336dfa8ee64c2165847",
-        "size": 1563,
-        "installed_size": 2199
+        "path": "packages/mksh-utils-1.0.1-1.zip",
+        "sha256": "ab34369a2e4443b0f12af5142d593ea7729cf40fdb95da701b88ec8c39b5e95b",
+        "size": 2026,
+        "installed_size": 3307
       },
       "commands": {
         "notas": ".local/share/mksh-utils/notas.sh",

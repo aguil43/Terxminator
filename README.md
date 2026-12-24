@@ -6,9 +6,12 @@ Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proy
 
 ## Estado actual
 
-**Versión 1.4.0: Fase 5, Neovim local, aprobada el 22 de diciembre de 2026.** Neovim 0.13.0 en la shell local, con
-su runtime completo (ayuda, sintaxis), parsers de tree-sitter, configuración en `~/.config/nvim` y el
-portapapeles de Android.
+**Versión 1.5.0: Fase 6, `aurx`, gestor de paquetes firmados. Implementada; falta probar la última entrega en
+la tablet.** La consulta del índice firmado y la instalación, comprobación y
+desinstalación de paquetes (entregas 1 y 2) ya se probaron en ella. La última añade repositorios por HTTPS.
+
+La Fase 5 (Neovim local: Neovim 0.13.0 con su runtime completo, parsers de tree-sitter, configuración en
+`~/.config/nvim` y el portapapeles de Android) se aprobó el 22 de diciembre de 2026 como versión 1.4.0.
 
 La versión 1.3.1 (desplazarse en programas a pantalla completa, copiar y pegar, copia de seguridad cifrada,
 firma propia, integración continua) se aprobó el 21 de diciembre de 2026. La Fase 4 (terminal local y sus archivos) se aprobó el 21 de diciembre de 2026 como versión 1.3.0. La Fase 1 (base de conexión) se aprobó el 17 de diciembre de 2026 como versión 1.0.0; la Fase 2 (ventanas y
@@ -46,7 +49,8 @@ real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servido
 | Portapapeles de Neovim (`"+y`, `"+p`) | Confirmado en la tablet |
 | Esc del teclado físico en Neovim | Confirmado en la tablet |
 | Cerrar una ventana termina también los procesos de `:terminal` | Confirmado en la tablet |
-| Gestor de paquetes | Fuera del alcance |
+| Gestor de paquetes `aurx`: consultar, instalar, comprobar y desinstalar paquetes firmados | Confirmado en la tablet |
+| `aurx` con un repositorio por HTTPS | Implementado; probado con tests contra un servidor local |
 
 ## Uso
 
@@ -89,6 +93,72 @@ tree-sitter de C, Lua, Vim, vimdoc, query, Markdown y diff. `EDITOR` y `VISUAL` 
 - La primera vez tras instalar o actualizar la app, el runtime tarda unos segundos en prepararse.
 - `:checkhealth` avisa de que el terminal no dibuja imágenes, de que no hay `curl` ni `git` y de los
   proveedores de Python, Node, Ruby y Perl: es lo esperado.
+
+### Paquetes (`aurx`)
+
+`aurx` instala en `~` paquetes de scripts y archivos de configuración desde un índice firmado. Solo existe en la
+shell local. La app trae un repositorio piloto con un paquete, `mksh-utils`, que añade los comandos `notas`
+(`add`, `list`, `search`, `del`) y `extraer`.
+
+```sh
+aurx search                 # qué hay
+aurx inspect mksh-utils     # versión, licencia, tamaño y comandos
+aurx install mksh-utils
+notas add comprar pan
+aurx verify                 # ¿siguen los archivos como se instalaron?
+aurx remove mksh-utils
+```
+
+| Orden | Qué hace |
+|---|---|
+| `search [texto]` | Busca en nombres y resúmenes |
+| `inspect <paquete>` | Muestra los datos de un paquete |
+| `install <paquete>` | Instala, repara o actualiza |
+| `list` | Muestra los instalados |
+| `remove <paquete>` | Desinstala |
+| `verify [paquete]` | Compara los archivos y comandos instalados con lo registrado |
+
+| Opción | Efecto |
+|---|---|
+| `--index <ruta\|url>` | Usa otro repositorio: un `index.json` de la tablet o `https://…/index.json`. La firma (`index.json.sig`) y los paquetes se buscan junto a él |
+| `--key <archivo>` | Confía además en esa llave pública, solo esta vez. Solo una ruta de la tablet |
+| `--backup` | Con `install`: respalda sin preguntar tus archivos que haya que reemplazar |
+| `--help`, `-h` | Muestra la ayuda |
+
+| Código | Significado |
+|---|---|
+| 0 | Correcto |
+| 1 | Error: no existe lo pedido, paquete o índice no válido, fallo de red o de disco, u otra operación en curso |
+| 2 | Orden u opción mal escrita |
+| 3 | Algo tuyo o de otro paquete impide el cambio, o se ha cancelado al preguntar |
+| 4 | No es de fiar: firma, hash, tamaño del paquete o índice antiguo |
+| 5 | `verify` encontró algo cambiado o que falta |
+
+- Antes de reemplazar un archivo tuyo, `aurx` pregunta. El respaldo queda en
+  `~/.local/state/aurx/backups/<paquete>/<fecha>-<hora>/<ruta>`, y `remove` lo restaura.
+- Actualizar y desinstalar no borran ni reemplazan sin preguntar un archivo que hayas cambiado: `remove` lo
+  conserva y lo dice. Un archivo que ya estaba, idéntico al del paquete, también se conserva.
+- `Ctrl+C` cancela, también durante una descarga; si el cambio no estaba confirmado, se deshace.
+- En una descarga que dure más de un segundo, con un terminal, se ve el porcentaje.
+
+#### Publicar un repositorio
+
+Cada paquete se describe en un `Portfile` (JSON: nombre, versión, revisión, tipo `home_overlay`, resumen,
+licencia SPDX, web opcional, archivos `from` → `to` dentro de `~` y comandos). El del piloto está en
+`tools/aurx/piloto`.
+
+```sh
+cd tools/aurx
+python3 -I empaquetar.py piloto/Portfile --salida /tmp/repo --repositorio mio --serial 1 --min-app 7
+openssl genpkey -algorithm ed25519 -aes-256-cbc -out ~/aurx-llave.pem   # una sola vez, fuera del repositorio
+python3 -I firmar.py /tmp/repo/index.json --llave ~/aurx-llave.pem
+```
+
+`empaquetar.py` crea los ZIP reproducibles y el índice; `--generado` fija la fecha. `firmar.py` pide la
+contraseña, deja `index.json.sig` junto al índice y escribe la llave pública (`aurx-llave.pub`). La app confía
+en las de `TrustedKeys.kt`; otra se indica con `--key`. Para publicarlo, sirve por HTTPS la carpeta entera,
+conservando `packages/`. El índice que viaja en la app se genera en `app/src/main/assets/aurx` y su `serial`
+debe crecer en cada publicación.
 
 ### Desplazarse
 
@@ -166,8 +236,8 @@ guardada en la app, no al archivo original ni al servidor.
 | Android mínimo | 9 (API 28) |
 | `targetSdk` / `compileSdk` | 36 / 37.1 |
 | Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
-| Código nativo | C por JNI (ndk-build), NDK 28.2.13676358; solo arm64-v8a |
-| Identificador | `dev.terxminator.app`, versión 1.4.0 (`versionCode` 6) |
+| Código nativo | C: la PTY por JNI (ndk-build) y el cliente `aurx` (clang del NDK), NDK 28.2.13676358; solo arm64-v8a |
+| Identificador | `dev.terxminator.app`, versión 1.5.0 (`versionCode` 7) |
 | Publicación | APK de release reducido con R8 (unos 21 MB, 10 de ellos Neovim), firmado con la llave propia |
 | Neovim | 0.13.0 con LuaJIT, compilado con `tools/nvim/build.sh` (reproducible) |
 
@@ -179,7 +249,7 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 |---|---|---|
 | `org.connectbot:termlib` | 0.4.0 | Emulador de terminal (libvterm) con componente Compose |
 | `com.hierynomus:sshj` | 0.50.0 | Protocolo SSH y SFTP |
-| `org.bouncycastle:bcprov` y `bcpkix` | 1.87 | Criptografía que necesita sshj |
+| `org.bouncycastle:bcprov` y `bcpkix` | 1.87 | Criptografía que necesita sshj, y la firma Ed25519 de `aurx` |
 | `androidx.room` | 2.8.5 | Base de datos local (con KSP 2.3.15) |
 | `kotlinx-coroutines` | 1.11.0 | Concurrencia y estado |
 | `androidx.documentfile` | 1.1.0 | Acceso a archivos con el selector del sistema |
@@ -192,7 +262,8 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 
 ```
 :app ──► :core:pty ──► :core:session ──► :core:ssh
-  ├──────────────────────┘                  │
+  ├──────────────────────┘      ▲           │
+  ├────► :core:aurx ────────────┘           │
   └────► :core:data ────────────────────────┘
 ```
 
@@ -202,6 +273,7 @@ Todas las versiones están en `gradle/libs.versions.toml`.
 | `core/session` | Kotlin puro | Estado de cada sesión, `SessionManager` y los transportes SSH y local |
 | `core/pty` | Android + C | Pseudoterminal: crea el proceso, cambia su tamaño y lo termina |
 | `core/data` | Android | Perfiles, llaves y hosts conocidos; cifrado de secretos |
+| `core/aurx` | Android + C | Gestor de paquetes: índice, firma, descarga, instalación y el cliente de la shell |
 | `app` | Android | Interfaz, ventanas, transferencias, servicio en primer plano y adaptadores |
 
 Clases por las que empezar a leer:
@@ -225,7 +297,12 @@ Clases por las que empezar a leer:
 - `BackupRepository` y `BackupFile`: la copia de seguridad y su formato cifrado.
 - `LocalTools` y `NvimRuntime`: los enlaces a los programas de la app y el runtime de Neovim.
 - `TerminalRequests`: el portapapeles (OSC 52) y las capacidades (XTGETTCAP) que piden los programas.
+- `AurxCli`, `AurxEngine` y `AurxPackages`: las órdenes, los repositorios y lo instalado. `HttpsSource` descarga,
+  `ConflictPlanner` decide los cambios e `InstallTransaction` los aplica. `aurx.c` y `Protocol.kt` son los dos
+  lados del socket, que atiende `AurxServer`.
 - `tools/nvim/build.sh`: compila Neovim, sus parsers y su runtime para la app.
+- `tools/aurx`: empaqueta (`empaquetar.py`) y firma (`firmar.py`) repositorios; `piloto` son las fuentes del
+  paquete que viaja en la app.
 
 Las sesiones, las ventanas y las transferencias pertenecen al proceso (`TerxApp`), no a la pantalla. Al girar la tablet se recrea la
 interfaz, pero la conexión y el contenido del terminal siguen vivos. `SessionService` mantiene la app en
@@ -346,6 +423,28 @@ primer plano mientras haya sesiones abiertas.
 - **Licencias:** Neovim se distribuye bajo Apache 2.0 y la licencia de Vim (`tools/nvim/LICENSE-neovim.txt`);
   LuaJIT, libuv, luv, utf8proc, unibilium y tree-sitter, bajo licencias MIT o similares.
 
+### Decisiones de la Fase 6
+
+- **Cliente por socket y lanzador:** `aurx` es un programa mínimo en C (`libaurx.so`) que pasa sus argumentos a
+  la app por un socket Unix en su carpeta privada; la app comprueba que quien conecta es ella misma y hace todo
+  el trabajo. Como Android no deja ejecutar scripts de `~`, el comando de un paquete es un enlace en
+  `~/.local/bin` al mismo programa, que abre el script con `/system/bin/sh`.
+- **Firma propia de los paquetes:** Ed25519, con una llave distinta de la que firma el APK, para poder publicar
+  paquetes sin tocar esta. La clave privada no está en el repositorio.
+- **Verificar antes de interpretar:** la firma se comprueba sobre los bytes exactos del índice antes de leer su
+  JSON; el tamaño y el SHA-256 de cada paquete, antes de abrir el ZIP. El índice de la app no puede retroceder
+  de `serial`; los de `--index`, que son para pruebas, no lo comprueban.
+- **Sin binarios ni enlaces:** un paquete solo trae archivos normales bajo `~`. Se rechazan los ejecutables
+  ELF, los enlaces simbólicos y las rutas que salen de `~` o tocan `~/.ssh`, `~/.local/bin` o
+  `~/.local/state/aurx`.
+- **Diario y recuperación:** el plan se escribe antes de cambiar nada y el cambio se confirma al renombrar el
+  registro. Si algo falla o el proceso muere, se deshace o se termina al volver a usar `aurx` o al abrir una
+  shell. Ningún archivo se borra antes de confirmar.
+- **HTTPS sin saltarse la firma:** el transporte no sustituye a la firma. Solo se admite HTTPS, también en las
+  redirecciones (cinco como mucho), con la verificación de certificados del sistema, sin caché y sin enviar
+  datos del equipo (`User-Agent: aurx`). `Ctrl+C` cierra la conexión desde fuera, porque una descarga parada
+  retendría la siguiente operación.
+
 ### Segundo plano en Huawei
 
 Comprobado en una HUAWEI SLG-W09 con Android 12: el sistema congela la app unos 2 segundos después de
@@ -368,10 +467,17 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 - Las transferencias interrumpidas no se reanudan.
 - Las llaves importadas no se pueden exportar desde la app.
 - Desde Android 10 no se pueden ejecutar archivos de `~`: `./script.sh` falla, pero `sh script.sh` funciona.
-  Por eso los programas de la app van en el APK (ver las decisiones de la Fase 5), y no se pueden añadir otros.
-- La shell local solo trae las órdenes de Android (toybox) y Neovim: no hay `git`, `curl` ni gestor de
-  paquetes, y Android limita a 32 los procesos hijos de la app. `/sdcard` no se ve desde la shell; se usa
-  «Importar» y «Exportar».
+  Por eso los programas de la app van en el APK (ver las decisiones de la Fase 5): `aurx` añade scripts, no
+  programas compilados.
+- La shell local trae las órdenes de Android (toybox), Neovim y `aurx`: no hay `git` ni `curl`, y Android
+  limita a 32 los procesos hijos de la app. `/sdcard` no se ve desde la shell; se usa «Importar» y «Exportar».
+- `aurx` solo instala paquetes `home_overlay`, sin dependencias entre ellos. Todavía no hay un repositorio
+  público (llegará `aurx-ports`): el único que viaja con la app es el piloto, dentro del APK.
+- La firma protege del origen de los paquetes, no de un programa malicioso que ya corra en la shell local: se
+  ejecuta como la app y puede cambiar `~` y lo que `aurx` tiene registrado.
+- La copia `.terxbackup` incluye los archivos de los paquetes, pero no su registro ni sus comandos. Tras
+  restaurarla en otra instalación hay que repetir `aurx install`: los archivos idénticos se toman como
+  existentes, y un `remove` posterior no los borra; por los que hayas cambiado, pregunta antes de reemplazarlos.
 - Neovim no muestra imágenes (el emulador no implementa los protocolos de kitty ni sixel), y los plugins se
   instalan a mano.
 - Desinstalar la app borra los perfiles y `~`: antes, exporta una copia de seguridad. Al instalar encima

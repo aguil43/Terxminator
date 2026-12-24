@@ -115,6 +115,8 @@ private class Connection(private val output: DataOutputStream) : AurxIo {
 
     @Volatile private var cancelled = false
 
+    private val closers = mutableSetOf<() -> Unit>() // protege también el paso a cancelado
+
     @Volatile private var asking = false
 
     fun listen(input: DataInputStream) {
@@ -128,9 +130,30 @@ private class Connection(private val output: DataOutputStream) : AurxIo {
         } catch (_: IOException) {
             // conexión cerrada
         }
-        cancelled = true
+        cancel()
         answers.put(Answer(null))
     }
+
+    private fun cancel() {
+        val pending = synchronized(closers) {
+            cancelled = true
+            closers.toList().also { closers.clear() }
+        }
+        pending.forEach { it() }
+    }
+
+    override fun onCancel(close: () -> Unit): AutoCloseable {
+        synchronized(closers) {
+            if (!cancelled) {
+                closers += close
+                return AutoCloseable { synchronized(closers) { closers -= close } }
+            }
+        }
+        close()
+        return AutoCloseable {}
+    }
+
+    override fun status(text: String) = send('E', "\r\u001b[K$text")
 
     override fun out(text: String) = send('O', "$text\n")
 
@@ -163,7 +186,7 @@ private class Connection(private val output: DataOutputStream) : AurxIo {
         try {
             frames(type, text.toByteArray())
         } catch (_: IOException) {
-            cancelled = true
+            cancel()
             throw AurxCancelled()
         }
     }

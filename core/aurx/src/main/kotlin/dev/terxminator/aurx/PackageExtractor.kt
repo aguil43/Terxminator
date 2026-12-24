@@ -33,10 +33,11 @@ internal fun extractPackage(
     staging: File,
     checkCancelled: () -> Unit,
     maxExtracted: Long = MAX_EXTRACTED,
+    downloaded: (Long) -> Unit = {},
 ): List<Payload> {
     staging.mkdirs()
     val copy = File(staging, "package.zip")
-    download(source, entry.archive, copy, checkCancelled)
+    download(source, entry.archive, copy, checkCancelled, downloaded)
     val payloads = RandomAccessFile(copy, "r").use { zip ->
         try {
             val members = readDirectory(zip)
@@ -62,11 +63,20 @@ internal fun extractPackage(
     return payloads
 }
 
-private fun download(source: PackageSource, archive: Archive, copy: File, checkCancelled: () -> Unit) {
+private fun download(
+    source: PackageSource,
+    archive: Archive,
+    copy: File,
+    checkCancelled: () -> Unit,
+    downloaded: (Long) -> Unit,
+) {
+    fun wrongSize(): Nothing = throw AurxException(Exit.UNTRUSTED, "El paquete no tiene el tamaño que dice el índice")
     val input = try {
-        source.open(archive.path)
+        source.open(archive.path, archive.size)
     } catch (_: FileNotFoundException) {
         throw AurxException(Exit.ERROR, "No se encuentra el paquete: ${archive.path}")
+    } catch (_: TooLarge) {
+        wrongSize()
     }
     var total = 0L
     input.use {
@@ -78,10 +88,11 @@ private fun download(source: PackageSource, archive: Archive, copy: File, checkC
                 if (count < 0) break
                 total += count
                 output.write(buffer, 0, count)
+                downloaded(total)
             }
         }
     }
-    if (total != archive.size) throw AurxException(Exit.UNTRUSTED, "El paquete no tiene el tamaño que dice el índice")
+    if (total != archive.size) wrongSize()
     val digest = MessageDigest.getInstance("SHA-256")
     copy.inputStream().use { stored ->
         val buffer = ByteArray(65536)

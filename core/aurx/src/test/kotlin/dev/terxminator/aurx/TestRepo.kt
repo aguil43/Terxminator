@@ -4,6 +4,8 @@ import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.security.SecureRandom
 import java.util.Base64
@@ -63,4 +65,23 @@ class RecordingIo(override val interactive: Boolean = true, private val answer: 
         return answer()
     }
     override fun checkCancelled() = Unit
+    val status = mutableListOf<String>()
+    override fun status(text: String) { status += text }
 }
+
+/** Tramas del protocolo, como las escribe el cliente. */
+fun frames(vararg frames: Pair<Char, String>): ByteArray {
+    val bytes = ByteArrayOutputStream()
+    DataOutputStream(bytes).run {
+        frames.forEach { (type, text) ->
+            writeByte(type.code)
+            writeInt(text.toByteArray().size)
+            write(text.toByteArray())
+        }
+    }
+    return bytes.toByteArray()
+}
+
+/** Una petición completa con esos argumentos. */
+fun request(vararg args: String) = PREFACE.toByteArray() +
+    frames('D' to "/casa", 'T' to "1", *args.map { 'A' to it }.toTypedArray(), 'G' to "")

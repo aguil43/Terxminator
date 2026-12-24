@@ -73,7 +73,7 @@ class AurxPilotTest {
         val home = File(root, "home").apply { mkdirs() }
         val state = File(root, "aurx")
         val engine = AurxEngine(
-            BundledSource { File(assets, it).inputStream() }, TRUSTED_KEYS, SerialStore(File(state, "repos.json")), 6,
+            BundledSource { File(assets, it).inputStream() }, TRUSTED_KEYS, SerialStore(File(state, "repos.json")), 7,
         )
         val cli = AurxCli(engine, AurxPackages(engine, home, state, { File("/lib/libaurx.so") }, LOCAL_TOOLS.keys, emptyList()))
         val output = StringBuilder()
@@ -94,9 +94,37 @@ class AurxPilotTest {
         assertTrue(File(state, "commands/extraer").isFile)
         run("verify")
         run("list")
-        assertTrue(output.toString(), "mksh-utils 1.0.0-1  piloto" in output)
+        assertTrue(output.toString(), "mksh-utils 1.0.1-1  piloto" in output)
         run("remove", "mksh-utils")
         assertEquals(listOf(".local", ".local/bin"), home.walk().drop(1).map { it.relativeTo(home).path }.toList())
+    }
+
+    /** Con la shell de este equipo; en la tablet la ejecutan mksh y toybox. */
+    @Test
+    fun notasDeletesOneNoteAndKeepsTheRest() {
+        val home = folder.root.canonicalFile
+        val notes = File(home, "notas.txt")
+        fun del(number: String): Pair<Int, String> {
+            val process = ProcessBuilder("sh", File(port, "src/notas.sh").absolutePath, "del", number)
+                .redirectErrorStream(true).apply { environment()["HOME"] = home.path }.start()
+            val output = process.inputStream.readBytes().decodeToString()
+            return process.waitFor() to output
+        }
+        val original = "  uno \\n\r\ndos\t\ntres sin salto"
+        notes.writeText(original)
+        for (number in listOf("0", "4", "-1", "x", "1d", "4294967297")) {
+            assertTrue(number, del(number).first != 0)
+            assertEquals(original, notes.readText())
+        }
+        assertEquals(0 to "Borrada: 2:dos\t\n", del("2"))
+        assertEquals("  uno \\n\r\ntres sin salto", notes.readText())
+        // Si no se puede escribir la copia, el original queda intacto y sin restos.
+        notes.setWritable(false)
+        home.setWritable(false)
+        assertTrue(del("1").first != 0)
+        home.setWritable(true)
+        assertEquals("  uno \\n\r\ntres sin salto", notes.readText())
+        assertEquals(listOf("notas.txt"), home.list()!!.toList())
     }
 
     @Test

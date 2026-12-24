@@ -26,6 +26,7 @@ class AurxPackages(
     private val systemPath: List<File>,
     private val clock: () -> LocalDateTime = LocalDateTime::now,
     private val checkpoint: () -> Unit = {},
+    private val nanos: () -> Long = System::nanoTime,
 ) {
     private val paths = HomePaths(home.toPath())
     private val store = InstalledStore(File(state, "installed.json"))
@@ -52,7 +53,7 @@ class AurxPackages(
         }
     }
 
-    fun install(name: String, index: File?, key: File?, backup: Boolean, io: AurxIo) = exclusive(io) {
+    fun install(name: String, index: IndexLocation?, key: File?, backup: Boolean, io: AurxIo) = exclusive(io) {
         val repository = engine.load(index, key, io::checkCancelled)
         val entry = repository.packages.find { it.name == name } ?: fail("No hay ningún paquete «$name»")
         engine.incompatibility(entry)?.let { fail("No se instala: $it") }
@@ -69,7 +70,9 @@ class AurxPackages(
         val staging = transaction.staging(id)
         val notes = mutableListOf<String>()
         try {
-            val payloads = extractPackage(engine.source(index), entry, staging, io::checkCancelled)
+            val payloads = Progress(name, entry.archive.size, io, nanos).use { progress ->
+                extractPackage(engine.source(index), entry, staging, io::checkCancelled, downloaded = progress::update)
+            }
             val plan = planner(installed, name)
                 .install(entry, repository.repository, payloads, clock().toInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS).toString())
             if (plan.blockers.isNotEmpty()) {

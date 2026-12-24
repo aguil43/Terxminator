@@ -26,21 +26,6 @@ class ProtocolTest {
     @get:Rule val folder = TemporaryFolder()
     @get:Rule val timeout: Timeout = Timeout(30, TimeUnit.SECONDS)
 
-    private fun frames(vararg frames: Pair<Char, String>): ByteArray {
-        val bytes = ByteArrayOutputStream()
-        DataOutputStream(bytes).run {
-            frames.forEach { (type, text) ->
-                writeByte(type.code)
-                writeInt(text.toByteArray().size)
-                write(text.toByteArray())
-            }
-        }
-        return bytes.toByteArray()
-    }
-
-    private fun request(vararg args: String) = PREFACE.toByteArray() +
-        frames('D' to "/casa", 'T' to "1", *args.map { 'A' to it }.toTypedArray(), 'G' to "")
-
     private fun replies(bytes: ByteArray): List<Pair<Char, String>> {
         val input = DataInputStream(bytes.inputStream())
         return generateSequence {
@@ -203,6 +188,30 @@ class ProtocolTest {
     fun anUnexpectedFrameCancelsTheWork() = assertCancels {
         it.write(frames('R' to "nadie preguntó"))
         it.close()
+    }
+
+    @Test
+    fun whatIsRegisteredIsClosedOnCancel() {
+        val closed = mutableListOf<String>()
+        val client = PipedOutputStream()
+        val input = PipedInputStream(client)
+        client.write(request())
+        val cancelled = CountDownLatch(1)
+        serveAurx(input, ByteArrayOutputStream(), closeInput = {}) { _, io ->
+            io.onCancel { closed += "retirado" }.close()
+            io.onCancel { closed += "pendiente"; cancelled.countDown() }
+            client.close()
+            cancelled.await()
+            io.onCancel { closed += "tarde" } // ya cancelado: al momento
+            0
+        }
+        assertEquals(listOf("pendiente", "tarde"), closed)
+    }
+
+    @Test
+    fun theStatusLineRewritesItself() {
+        val replies = serve(request()) { _, io -> io.status("50 %"); io.status(""); 0 }
+        assertEquals(listOf('E' to "\r\u001b[K50 %", 'E' to "\r\u001b[K", 'X' to "\u0000"), replies)
     }
 
     @Test
