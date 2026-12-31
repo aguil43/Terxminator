@@ -6,8 +6,10 @@ Terminal SSH y local, con gestor de archivos SFTP, para tablets Android. El proy
 
 ## Estado actual
 
-**Versión 1.5.0: Fase 6, `aurx`, gestor de paquetes firmados, aprobada el 24 de diciembre de 2026.** Consulta,
-instala, comprueba y desinstala paquetes de un índice firmado, el que viaja en la app u otro por HTTPS.
+**Versión 1.6.0: `aurx` usa el repositorio público `aurx-ports` y admite programas arm64, como `git`; aprobada el 30
+de diciembre de 2026.**
+
+La Fase 6 (`aurx`, gestor de paquetes firmados) se aprobó el 24 de diciembre de 2026 como versión 1.5.0.
 
 La Fase 5 (Neovim local: Neovim 0.13.0 con su runtime completo, parsers de tree-sitter, configuración en
 `~/.config/nvim` y el portapapeles de Android) se aprobó el 22 de diciembre de 2026 como versión 1.4.0.
@@ -50,6 +52,8 @@ real (HUAWEI SLG-W09, Android 12); los tests de red y de sesión usan un servido
 | Cerrar una ventana termina también los procesos de `:terminal` | Confirmado en la tablet |
 | Gestor de paquetes `aurx`: consultar, instalar, comprobar y desinstalar paquetes firmados | Confirmado en la tablet |
 | `aurx` con un repositorio por HTTPS | Confirmado en la tablet |
+| `aurx-ports` como repositorio predeterminado | Confirmado en la tablet |
+| Paquetes con programas arm64: `git` por HTTPS | Confirmado en la tablet |
 
 ## Uso
 
@@ -85,7 +89,8 @@ tree-sitter de C, Lua, Vim, vimdoc, query, Markdown y diff. `EDITOR` y `VISUAL` 
   `~/.local/state/nvim`. Todo está en `~`: se edita desde el panel de archivos y entra en la copia de
   seguridad.
 - Los plugins se instalan copiándolos a `~/.local/share/nvim/site/pack/<nombre>/start/` (con «Importar» o
-  por SFTP): no hay `git` ni `curl`, así que `vim.pack` no funciona.
+  por SFTP) o con `aurx`, como `mini.nvim`. `vim.pack` necesita `git`, que es un paquete de `aurx`; juntos no se han
+  probado.
 - `"+y` copia al portapapeles de Android y `"+p` pega de él, sin configurar nada (OSC 52). En Neovim por
   SSH, `"+y` también copia a la tablet, pero `"+p` no lee el portapapeles: un servidor podría llevarse lo
   copiado. Ahí se pega con `Ctrl+Shift+V`.
@@ -222,7 +227,7 @@ guardada en la app, no al archivo original ni al servidor.
 | `targetSdk` / `compileSdk` | 36 / 37.1 |
 | Compilación | Gradle 9.9.4, Android Gradle Plugin 9.5.3, bytecode Java 17 |
 | Código nativo | C: la PTY por JNI (ndk-build) y el cliente `aurx` (clang del NDK), NDK 28.2.13676358; solo arm64-v8a |
-| Identificador | `dev.terxminator.app`, versión 1.5.0 (`versionCode` 7) |
+| Identificador | `dev.terxminator.app`, versión 1.6.0 (`versionCode` 8) |
 | Publicación | APK de release reducido con R8 (unos 21 MB, 10 de ellos Neovim), firmado con la llave propia |
 | Neovim | 0.13.0 con LuaJIT, compilado con `tools/nvim/build.sh` (reproducible) |
 
