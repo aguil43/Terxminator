@@ -254,6 +254,15 @@ class PackagesTest {
     }
 
     @Test
+    fun nativePackagesAreInstalledLikeTheOthers() {
+        tablet.publish("nativo", mapOf(".local/share/n/n" to "echo n"), commands = mapOf("n" to ".local/share/n/n"), type = NATIVE_OVERLAY)
+        tablet.ok("install", "nativo")
+        tablet.ok("verify", "nativo")
+        tablet.ok("remove", "nativo")
+        assertTrue(!tablet.file(".local/share/n").exists())
+    }
+
+    @Test
     fun installsFromAFolderIndex() {
         publish()
         tablet.ok("install", "demo", "--index", "repo/index.json")

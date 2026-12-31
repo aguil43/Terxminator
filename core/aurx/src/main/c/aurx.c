@@ -2,9 +2,11 @@
 // $AURX_DIR/aurx.sock y muestra lo que responde. El protocolo está descrito en Protocol.kt.
 //
 // Llamado con otro nombre es el lanzador de un comando de paquete: Android no deja ejecutar los scripts de
-// la carpeta personal, así que abre con la shell del sistema el de $AURX_DIR/commands/<nombre>.
-#define _POSIX_C_SOURCE 200809L
+// la carpeta personal, así que abre con la shell del sistema el de $AURX_DIR/commands/<nombre>. Tampoco
+// deja ejecutar los programas, pero sí que los abra su cargador, linker64.
+#define _XOPEN_SOURCE 700
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdint.h>
@@ -21,6 +23,9 @@
 // La cambian los tests al compilar para el PC; no se lee del entorno.
 #ifndef AURX_SHELL
 #define AURX_SHELL "/system/bin/sh"
+#endif
+#ifndef AURX_LINKER
+#define AURX_LINKER "/system/bin/linker64"
 #endif
 
 static int fail(const char *message) {
@@ -84,7 +89,16 @@ static int is_name(const char *name) {
     return strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789._+-") == length;
 }
 
-// Sustituye este proceso por la shell, sin crear otro. Solo vuelve si no puede.
+static int is_program(const char *path) {
+    char start[4];
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    int found = read_all(fd, start, sizeof start) == 0 && memcmp(start, "\177ELF", sizeof start) == 0;
+    close(fd);
+    return found;
+}
+
+// Sustituye este proceso por la shell o el cargador, sin crear otro. Solo vuelve si no puede.
 static int launch(const char *name, int argc, char **argv) {
     if (!is_name(name)) {
         fprintf(stderr, "aurx: «%s» no es el nombre de un comando\n", name);
@@ -106,8 +120,21 @@ static int launch(const char *name, int argc, char **argv) {
     arguments[0] = "sh";
     arguments[1] = script;
     for (int i = 1; i < argc; i++) arguments[i + 1] = argv[i];
-    execv(AURX_SHELL, arguments);
-    fprintf(stderr, "%s: no se pudo abrir la shell: %s\n", name, strerror(errno));
+    const char *opener = AURX_SHELL;
+    char program[PATH_MAX];
+    if (is_program(script)) {
+        // El programa recibe esta ruta como su nombre: sin enlaces, encuentra los archivos de su paquete.
+        if (realpath(script, program) == NULL) {
+            fprintf(stderr, "%s: no se pudo abrir: %s\n", name, strerror(errno));
+            free(arguments);
+            return 126;
+        }
+        opener = AURX_LINKER;
+        arguments[0] = AURX_LINKER;
+        arguments[1] = program;
+    }
+    execv(opener, arguments);
+    fprintf(stderr, "%s: no se pudo abrir con %s: %s\n", name, opener, strerror(errno));
     free(arguments);
     return 126;
 }

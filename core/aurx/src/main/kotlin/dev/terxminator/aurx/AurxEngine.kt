@@ -41,7 +41,7 @@ class AurxEngine(
 
     /** Lo que impide usar [entry] con esta versión de la app, o null. */
     fun incompatibility(entry: PackageEntry): String? =
-        if (entry.type != HOME_OVERLAY || entry.minApp > appVersion) {
+        if (entry.type !in INSTALLABLE || entry.minApp > appVersion) {
             "este paquete necesita una versión más nueva de Terxminator"
         } else {
             null

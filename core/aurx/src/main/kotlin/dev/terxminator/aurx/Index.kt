@@ -28,8 +28,14 @@ class PackageEntry(
 
 class Archive(val path: String, val sha256: String, val size: Long, val installedSize: Long)
 
-/** El único tipo que entiende esta versión. */
+/** Archivos y scripts bajo `~`. */
 const val HOME_OVERLAY = "home_overlay"
+
+/** Lo mismo, y además programas para arm64. Las versiones anteriores a la 1.6.0 lo listan, pero no lo instalan. */
+const val NATIVE_OVERLAY = "native_overlay"
+
+/** Los tipos que instala esta versión. */
+internal val INSTALLABLE = setOf(HOME_OVERLAY, NATIVE_OVERLAY)
 
 private const val SCHEMA = 1L
 private const val MAX_SIZE = 50L * 1024 * 1024

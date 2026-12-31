@@ -59,7 +59,8 @@ val hostClient = tasks.register<Exec>("buildHostAurxClient") {
     val binary = temporaryDir.resolve("aurx")
     inputs.file(source)
     outputs.file(binary)
-    commandLine("cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DAURX_SHELL=\"/bin/sh\"", "-o", binary.path, source.path)
+    commandLine("cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-DAURX_SHELL=\"/bin/sh\"",
+        "-DAURX_LINKER=\"/bin/echo\"", "-o", binary.path, source.path)
 }
 
 dependencies {

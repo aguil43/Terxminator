@@ -24,10 +24,11 @@ class ExtractorTest {
         sha256: String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
         commands: Map<String, String> = emptyMap(),
         max: Long = MAX_EXTRACTED,
+        type: String = HOME_OVERLAY,
     ): Pair<File, List<Payload>> {
         val staging = File(folder.root, "staging-${attempt++}")
         val entry = PackageEntry(
-            "p", "1", 1, HOME_OVERLAY, "p", "MIT", null, 1, Archive("p.zip", sha256, size, installed), commands,
+            "p", "1", 1, type, "p", "MIT", null, 1, Archive("p.zip", sha256, size, installed), commands,
         )
         return staging to extractPackage(BundledSource { ByteArrayInputStream(bytes) }, entry, staging, {}, max)
     }
@@ -112,9 +113,28 @@ class ExtractorTest {
 
     @Test
     fun rejectsBinariesAndTooManyEntries() {
-        rejects("Android no deja ejecutarlos", ZipItem("home/a", byteArrayOf(0x7f, 0x45, 0x4c, 0x46, 2)))
+        rejects("su tipo no lo permite", ZipItem("home/a", elf()))
+        rejects("su tipo no lo permite", ZipItem("home/a", byteArrayOf(0x7f, 0x45, 0x4c, 0x46, 2)))
         extract(zip(listOf(ZipItem("home/a", byteArrayOf(0x7f, 0x45, 0x4c)))), 3)
         rejects("demasiadas", zip(List(10_001) { ZipItem("home/$it", method = 0) }))
+    }
+
+    private fun elf(bits: Int = 2, order: Int = 1, type: Int = 3, machine: Int = 183) = ByteArray(64).also {
+        byteArrayOf(0x7f, 0x45, 0x4c, 0x46, bits.toByte(), order.toByte(), 1).copyInto(it)
+        it[16] = type.toByte()
+        it[18] = machine.toByte()
+    }
+
+    @Test
+    fun nativePackagesOnlyBringArm64Programs() {
+        fun native(bytes: ByteArray) = zip(listOf(ZipItem("home/a", bytes), file("home/b", "texto")))
+            .let { extract(it, bytes.size + 5L, type = NATIVE_OVERLAY) }
+        assertEquals(listOf("a", "b"), native(elf()).second.map { it.path })
+        for (bad in listOf(
+            elf(bits = 1), elf(order = 2), elf(type = 2), elf(type = 1), elf(machine = 62), elf().copyOf(19), elf().copyOf(4),
+        )) {
+            rejects("no es un programa para arm64", bad) { native(bad) }
+        }
     }
 
     @Test

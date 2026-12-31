@@ -156,6 +156,16 @@ class ClientTest {
         assertTrue(result.out, result.out.startsWith("[add][dos palabras][][--help]"))
     }
 
+    /** Al compilar para los tests, el cargador es /bin/echo: muestra lo que recibiría linker64. */
+    @Test
+    fun aProgramIsOpenedByTheLinkerWithItsRealPath() {
+        installScript("git", "\u007fELF y lo demás")
+        val program = File(folder.root, "commands/git").canonicalPath
+        assertEquals("$program status dos palabras\n", command("git", "status", "dos palabras").out)
+        installScript("corto", "\u007fEL")
+        assertTrue(command("corto").code != 0) // no es un programa: lo lee la shell
+    }
+
     @Test
     fun theScriptRunsInTheSameProcess() {
         installScript("yo", "echo $$\n")

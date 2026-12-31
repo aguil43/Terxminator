@@ -22,6 +22,9 @@ private const val MAX_ENTRIES = 10_000
 internal const val MAX_EXTRACTED = 200L * 1024 * 1024
 private val ELF = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte())
 
+/** Lo que se mira de cada archivo: hasta e_machine, en la cabecera de un ELF. */
+private const val ELF_HEADER = 20
+
 /**
  * Deja en `[staging]/new` los archivos del paquete [entry], después de comprobarlo: el tamaño y el hash son
  * los de una copia propia, que es la que se abre. El ZIP se lee aquí, sin java.util.zip.ZipFile, porque hace
@@ -47,7 +50,7 @@ internal fun extractPackage(
             members.mapIndexed { number, member ->
                 checkCancelled()
                 val file = File(output, number.toString())
-                val payload = extract(zip, member, file, left, "new/$number")
+                val payload = extract(zip, member, file, left, "new/$number", entry.type == NATIVE_OVERLAY)
                 left -= payload.size
                 payload
             }
@@ -185,8 +188,18 @@ private fun checkNames(members: List<Member>) {
     }
 }
 
-/** Extrae [member] a [file] sin pasar de [limit] bytes reales, digan lo que digan las cabeceras. */
-private fun extract(zip: RandomAccessFile, member: Member, file: File, limit: Long, staged: String): Payload {
+/**
+ * Extrae [member] a [file] sin pasar de [limit] bytes reales, digan lo que digan las cabeceras. [programs]
+ * dice si el paquete puede traer programas.
+ */
+private fun extract(
+    zip: RandomAccessFile,
+    member: Member,
+    file: File,
+    limit: Long,
+    staged: String,
+    programs: Boolean,
+): Payload {
     val path = member.name.removePrefix(PREFIX)
     val header = zip.block(member.offset, 30)
     if (header.u32(0) != 0x04034b50L) bad("tiene una cabecera dañada")
@@ -200,7 +213,7 @@ private fun extract(zip: RandomAccessFile, member: Member, file: File, limit: Lo
         fun write(bytes: ByteArray, count: Int) {
             size += count
             if (size > limit) bad("ocupa más de lo que dice el índice o del máximo permitido")
-            if (start.size() < ELF.size) start.write(bytes, 0, minOf(count, ELF.size - start.size()))
+            if (start.size() < ELF_HEADER) start.write(bytes, 0, minOf(count, ELF_HEADER - start.size()))
             digest.update(bytes, 0, count)
             crc.update(bytes, 0, count)
             output.write(bytes, 0, count)
@@ -243,8 +256,19 @@ private fun extract(zip: RandomAccessFile, member: Member, file: File, limit: Lo
         output.fd.sync()
     }
     if (size != member.size || crc.value != member.crc) bad("tiene datos dañados")
-    if (start.toByteArray().contentEquals(ELF)) bad("~/$path es un binario y Android no deja ejecutarlos")
+    val head = start.toByteArray()
+    if (head.size >= ELF.size && head.copyOf(ELF.size).contentEquals(ELF)) {
+        if (!programs) bad("~/$path es un programa y su tipo no lo permite")
+        if (!isArm64Program(head)) bad("~/$path no es un programa para arm64")
+    }
     return Payload(path, digest.digest().joinToString("") { "%02x".format(it) }, size, staged)
+}
+
+/** De 64 bits, little endian, ET_DYN (lo único que abre linker64) y EM_AARCH64. */
+private fun isArm64Program(head: ByteArray): Boolean {
+    if (head.size < ELF_HEADER || head[4] != 2.toByte() || head[5] != 1.toByte()) return false
+    val fields = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN)
+    return fields.u16(16) == 3 && fields.u16(18) == 183
 }
 
 private fun bad(reason: String): Nothing = throw AurxException(Exit.ERROR, "Paquete no válido: $reason")

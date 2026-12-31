@@ -433,9 +433,11 @@ primer plano mientras haya sesiones abiertas.
 - **Verificar antes de interpretar:** la firma se comprueba sobre los bytes exactos del índice antes de leer su
   JSON; el tamaño y el SHA-256 de cada paquete, antes de abrir el ZIP. El índice de la app no puede retroceder
   de `serial`; los de `--index`, que son para pruebas, no lo comprueban.
-- **Sin binarios ni enlaces:** un paquete solo trae archivos normales bajo `~`. Se rechazan los ejecutables
-  ELF, los enlaces simbólicos y las rutas que salen de `~` o tocan `~/.ssh`, `~/.local/bin` o
-  `~/.local/state/aurx`.
+- **Programas solo en su tipo de paquete (1.6.0):** `home_overlay` no admite ejecutables ELF; `native_overlay`, solo
+  para arm64. Así no engordan el APK. Android no deja ejecutarlos desde `~`, pero sí que los abra `linker64`, y eso
+  hace el lanzador; otra versión de Android podría impedirlo. La firma del índice es lo único que los avala.
+- **Sin enlaces:** un paquete solo trae archivos normales bajo `~`. Se rechazan los enlaces
+  simbólicos y las rutas que salen de `~` o tocan `~/.ssh`, `~/.local/bin` o `~/.local/state/aurx`.
 - **Diario y recuperación:** el plan se escribe antes de cambiar nada y el cambio se confirma al renombrar el
   registro. Si algo falla o el proceso muere, se deshace o se termina al volver a usar `aurx` o al abrir una
   shell. Ningún archivo se borra antes de confirmar.
@@ -466,12 +468,12 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 - Las transferencias interrumpidas no se reanudan.
 - Las llaves importadas no se pueden exportar desde la app.
 - Desde Android 10 no se pueden ejecutar archivos de `~`: `./script.sh` falla, pero `sh script.sh` funciona.
-  Por eso los programas de la app van en el APK (ver las decisiones de la Fase 5): `aurx` añade scripts, no
-  programas compilados.
-- La shell local trae las órdenes de Android (toybox), Neovim y `aurx`: no hay `git` ni `curl`, y Android
+  Por eso los programas de la app van en el APK (ver las decisiones de la Fase 5). Los de un paquete
+  `native_overlay` se abren con `linker64`, solo por el nombre de sus comandos.
+- La shell local trae las órdenes de Android (toybox), Neovim y `aurx`: no hay `curl`, `git` es un paquete, y Android
   limita a 32 los procesos hijos de la app. `/sdcard` no se ve desde la shell; se usa «Importar» y «Exportar».
-- `aurx` solo instala paquetes `home_overlay`, sin dependencias entre ellos. Todavía no hay un repositorio
-  público (llegará `aurx-ports`): el único que viaja con la app es el piloto, dentro del APK.
+- `aurx` solo instala paquetes `home_overlay` y `native_overlay`, sin dependencias entre ellos.
+  `aurx-ports`, el repositorio público, aún no sirve paquetes: el único que viaja con la app es el piloto.
 - La firma protege del origen de los paquetes, no de un programa malicioso que ya corra en la shell local: se
   ejecuta como la app y puede cambiar `~` y lo que `aurx` tiene registrado.
 - La copia `.terxbackup` incluye los archivos de los paquetes, pero no su registro ni sus comandos. Tras
