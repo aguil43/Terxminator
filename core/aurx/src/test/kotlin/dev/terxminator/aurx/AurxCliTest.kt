@@ -19,12 +19,12 @@ class AurxCliTest {
     private val repo by lazy { folder.newFolder("app") }
     private val serials by lazy { File(folder.root, "aurx/repos.json") }
 
-    private fun cli(trusted: List<String> = listOf(key.line)): AurxCli {
-        val engine = AurxEngine(BundledSource { File(repo, it).inputStream() }, trusted, SerialStore(serials), appVersion = 6)
+    private fun cli(trusted: List<TrustedKey> = listOf(TrustedKey(key.line))): AurxCli {
+        val engine = AurxEngine(trusted, SerialStore(serials), appVersion = 6)
         val packages = AurxPackages(
             engine, File(folder.root, "home"), File(folder.root, "aurx"), { File("/libaurx.so") }, emptySet(), emptyList(),
         )
-        return AurxCli(engine, packages)
+        return AurxCli(engine, packages, repository = Repository("piloto", File(repo, "index.json").path))
     }
 
     private fun bundle(content: String = indexJson().toString()) = writeSigned(repo, key, content)
@@ -163,6 +163,33 @@ class AurxCliTest {
         assertEquals(Exit.OK, run("search").code)
         assertEquals("""{"piloto":6}""", serials.readText())
         assertTrue(!File(serials.path + ".tmp").exists())
+    }
+
+    @Test
+    fun theDefaultRepositoryMustHaveItsName() {
+        val index = bundle(indexJson().put("repository", "otro").toString())
+        assertFails(Exit.UNTRUSTED, "es de «otro», no de «piloto»", run("search"))
+        assertTrue(!serials.exists())
+        assertEquals(Exit.OK, run("search", "--index", index.path).code)
+    }
+
+    @Test
+    fun aKeyForOneRepositoryCannotSignAnother() {
+        val cli = cli(trusted = listOf(TrustedKey(key.line, "piloto")))
+        bundle()
+        assertEquals(Exit.OK, run("search", cli = cli).code)
+        val index = bundle(indexJson().put("repository", "otro").toString())
+        assertFails(Exit.UNTRUSTED, "no puede firmar", run("search", "--index", index.path, cli = cli))
+        // Con --key lo decide quien la da.
+        File(folder.root, "prueba.pub").writeText(key.line)
+        assertEquals(Exit.OK, run("search", "--index", index.path, "--key", "prueba.pub", cli = cli).code)
+    }
+
+    @Test
+    fun theRealRepositoryIsHttpsAndItsKeyIsOnlyForIt() {
+        assertTrue(indexUrl(DEFAULT_REPOSITORY.url) != null)
+        val keys = TRUSTED_KEYS.map { PublicKey.parse(it.line, it.repository) }
+        assertEquals(listOf("bf0f65e5c71ac721"), keys.filter { it.repository == DEFAULT_REPOSITORY.name }.map { it.id })
     }
 
     @Test

@@ -76,6 +76,22 @@ class HttpsTest {
     }
 
     @Test
+    fun theDefaultRepositoryNeedsNoOptionsAndKeepsItsSerial() {
+        val cli = tablet.engine(certificate.https(), server.index).first
+        val installed = tablet.run("install", "demo", cli = cli)
+        assertEquals(installed.all, Exit.OK, installed.code)
+        assertEquals("uno", tablet.read("a"))
+        assertEquals("""{"piloto":1}""", File(tablet.state, "repos.json").readText())
+        server.routes["/repo/index.json"] = { it.reply(404) }
+        assertFails(Exit.ERROR, "No existe el índice: ${server.index}", tablet.run("search", cli = cli))
+        // Lo instalado no necesita la red.
+        server.requests.clear()
+        assertEquals(Exit.OK, tablet.run("verify", cli = cli).code)
+        assertEquals(Exit.OK, tablet.run("remove", "demo", cli = cli).code)
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test
     fun followsRedirectsThatStayInHttps() {
         server.routes["/repo/index.json"] = { it.head(302, "Location: ../cdn/1?token=a%2Fb&x=1") }
         server.routes["/cdn/1?token=a%2Fb&x=1"] = { it.head(307, "Location: ${server.base}/cdn/2") }

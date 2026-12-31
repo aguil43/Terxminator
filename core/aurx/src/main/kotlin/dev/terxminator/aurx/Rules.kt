@@ -1,6 +1,6 @@
 package dev.terxminator.aurx
 
-/** Reglas de nombres, rutas y textos de un índice. tools/aurx/empaquetar.py aplica las mismas. */
+/** Reglas de nombres, rutas y textos de un índice. tools/reglas.py de aurx-ports aplica las mismas. */
 internal object Rules {
     private val name = Regex("[a-z0-9][a-z0-9._+-]{0,63}")
     private val version = Regex("[0-9A-Za-z][0-9A-Za-z._+~-]{0,63}")

@@ -95,9 +95,9 @@ tree-sitter de C, Lua, Vim, vimdoc, query, Markdown y diff. `EDITOR` y `VISUAL` 
 
 ### Paquetes (`aurx`)
 
-`aurx` instala en `~` paquetes de scripts y archivos de configuración desde un índice firmado. Solo existe en la
-shell local. La app trae un repositorio piloto con un paquete, `mksh-utils`, que añade los comandos `notas`
-(`add`, `list`, `search`, `del`) y `extraer`.
+`aurx` instala en `~` paquetes de scripts, archivos de configuración y programas desde un índice firmado. Solo existe en la
+shell local. El repositorio es [`aurx-ports`](https://github.com/aguil43/aurx-ports), por HTTPS: `search`, `inspect` e
+`install` necesitan conexión; `list`, `verify` y `remove`, no.
 
 ```sh
 aurx search                 # qué hay
@@ -119,7 +119,7 @@ aurx remove mksh-utils
 
 | Opción | Efecto |
 |---|---|
-| `--index <ruta\|url>` | Usa otro repositorio: un `index.json` de la tablet o `https://…/index.json`. La firma (`index.json.sig`) y los paquetes se buscan junto a él |
+| `--index <ruta\|url>` | Usa otro repositorio en vez de `aurx-ports`: un `index.json` de la tablet o `https://…/index.json`. La firma (`index.json.sig`) y los paquetes se buscan junto a él |
 | `--key <archivo>` | Confía además en esa llave pública, solo esta vez. Solo una ruta de la tablet |
 | `--backup` | Con `install`: respalda sin preguntar tus archivos que haya que reemplazar |
 | `--help`, `-h` | Muestra la ayuda |
@@ -142,22 +142,8 @@ aurx remove mksh-utils
 
 #### Publicar un repositorio
 
-Cada paquete se describe en un `Portfile` (JSON: nombre, versión, revisión, tipo `home_overlay`, resumen,
-licencia SPDX, web opcional, archivos `from` → `to` dentro de `~` y comandos). El del piloto está en
-`tools/aurx/piloto`.
-
-```sh
-cd tools/aurx
-python3 -I empaquetar.py piloto/Portfile --salida /tmp/repo --repositorio mio --serial 1 --min-app 7
-openssl genpkey -algorithm ed25519 -aes-256-cbc -out ~/aurx-llave.pem   # una sola vez, fuera del repositorio
-python3 -I firmar.py /tmp/repo/index.json --llave ~/aurx-llave.pem
-```
-
-`empaquetar.py` crea los ZIP reproducibles y el índice; `--generado` fija la fecha. `firmar.py` pide la
-contraseña, deja `index.json.sig` junto al índice y escribe la llave pública (`aurx-llave.pub`). La app confía
-en las de `TrustedKeys.kt`; otra se indica con `--key`. Para publicarlo, sirve por HTTPS la carpeta entera,
-conservando `packages/`. El índice que viaja en la app se genera en `app/src/main/assets/aurx` y su `serial`
-debe crecer en cada publicación.
+Las herramientas para empaquetar, firmar y comprobar están en [`aurx-ports`](https://github.com/aguil43/aurx-ports),
+que explica el formato de los paquetes. Otro repositorio se usa con `--index`, y su llave se indica con `--key`.
 
 ### Desplazarse
 
@@ -300,8 +286,6 @@ Clases por las que empezar a leer:
   `ConflictPlanner` decide los cambios e `InstallTransaction` los aplica. `aurx.c` y `Protocol.kt` son los dos
   lados del socket, que atiende `AurxServer`.
 - `tools/nvim/build.sh`: compila Neovim, sus parsers y su runtime para la app.
-- `tools/aurx`: empaqueta (`empaquetar.py`) y firma (`firmar.py`) repositorios; `piloto` son las fuentes del
-  paquete que viaja en la app.
 
 Las sesiones, las ventanas y las transferencias pertenecen al proceso (`TerxApp`), no a la pantalla. Al girar la tablet se recrea la
 interfaz, pero la conexión y el contenido del terminal siguen vivos. `SessionService` mantiene la app en
@@ -431,8 +415,11 @@ primer plano mientras haya sesiones abiertas.
 - **Firma propia de los paquetes:** Ed25519, con una llave distinta de la que firma el APK, para poder publicar
   paquetes sin tocar esta. La clave privada no está en el repositorio.
 - **Verificar antes de interpretar:** la firma se comprueba sobre los bytes exactos del índice antes de leer su
-  JSON; el tamaño y el SHA-256 de cada paquete, antes de abrir el ZIP. El índice de la app no puede retroceder
+  JSON; el tamaño y el SHA-256 de cada paquete, antes de abrir el ZIP. El índice de `aurx-ports` no puede retroceder
   de `serial`; los de `--index`, que son para pruebas, no lo comprueban.
+- **Un repositorio predeterminado (1.6.0):** `aurx-ports`, en GitHub Pages. Su índice debe llamarse así, porque el
+  `serial` se guarda por nombre, y la llave con la que firma su CI no vale para ningún otro repositorio. El piloto que
+  viajaba en el APK se retiró: `mksh-utils` está en `aurx-ports`.
 - **Programas solo en su tipo de paquete (1.6.0):** `home_overlay` no admite ejecutables ELF; `native_overlay`, solo
   para arm64. Así no engordan el APK. Android no deja ejecutarlos desde `~`, pero sí que los abra `linker64`, y eso
   hace el lanzador; otra versión de Android podría impedirlo. La firma del índice es lo único que los avala.
@@ -473,7 +460,6 @@ La app lo explica al conectar por primera vez en un equipo Huawei u Honor.
 - La shell local trae las órdenes de Android (toybox), Neovim y `aurx`: no hay `curl`, `git` es un paquete, y Android
   limita a 32 los procesos hijos de la app. `/sdcard` no se ve desde la shell; se usa «Importar» y «Exportar».
 - `aurx` solo instala paquetes `home_overlay` y `native_overlay`, sin dependencias entre ellos.
-  `aurx-ports`, el repositorio público, aún no sirve paquetes: el único que viaja con la app es el piloto.
 - La firma protege del origen de los paquetes, no de un programa malicioso que ya corra en la shell local: se
   ejecuta como la app y puede cambiar `~` y lo que `aurx` tiene registrado.
 - La copia `.terxbackup` incluye los archivos de los paquetes, pero no su registro ni sus comandos. Tras

@@ -7,10 +7,16 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.InputStream
 import java.security.SecureRandom
 import java.util.Base64
 
-/** Una llave de usar y tirar, que firma como tools/aurx/firmar.py. */
+/** Archivos de donde diga [openFile]. */
+class BundledSource(private val openFile: (String) -> InputStream) : PackageSource {
+    override fun open(path: String, max: Long) = openFile(path)
+}
+
+/** Una llave de usar y tirar. */
 class TestKey {
     private val private = Ed25519PrivateKeyParameters(SecureRandom())
     private val public = private.generatePublicKey().encoded

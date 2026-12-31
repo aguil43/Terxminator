@@ -13,7 +13,6 @@ import dev.terxminator.aurx.AurxCli
 import dev.terxminator.aurx.AurxEngine
 import dev.terxminator.aurx.AurxException
 import dev.terxminator.aurx.AurxPackages
-import dev.terxminator.aurx.BundledSource
 import dev.terxminator.aurx.SerialStore
 import dev.terxminator.aurx.TRUSTED_KEYS
 import dev.terxminator.data.DataStore
@@ -170,7 +169,6 @@ class TerxApp : Application() {
 
     private val aurxEngine by lazy {
         AurxEngine(
-            bundled = BundledSource { assets.open("aurx/$it") },
             trustedKeys = TRUSTED_KEYS,
             serials = SerialStore(File(aurxDirectory, "repos.json")),
             appVersion = packageManager.getPackageInfo(packageName, 0).longVersionCode,

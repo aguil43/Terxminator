@@ -53,7 +53,7 @@ class AurxPackages(
         }
     }
 
-    fun install(name: String, index: IndexLocation?, key: File?, backup: Boolean, io: AurxIo) = exclusive(io) {
+    fun install(name: String, index: IndexLocation, key: File?, backup: Boolean, io: AurxIo) = exclusive(io) {
         val repository = engine.load(index, key, io::checkCancelled)
         val entry = repository.packages.find { it.name == name } ?: fail("No hay ningún paquete «$name»")
         engine.incompatibility(entry)?.let { fail("No se instala: $it") }
@@ -71,7 +71,7 @@ class AurxPackages(
         val notes = mutableListOf<String>()
         try {
             val payloads = Progress(name, entry.archive.size, io, nanos).use { progress ->
-                extractPackage(engine.source(index), entry, staging, io::checkCancelled, downloaded = progress::update)
+                extractPackage(index.source, entry, staging, io::checkCancelled, downloaded = progress::update)
             }
             val plan = planner(installed, name)
                 .install(entry, repository.repository, payloads, clock().toInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS).toString())

@@ -48,14 +48,18 @@ private val HELP = """
       --key <archivo>     confía además en esa llave pública, solo esta vez
       --backup            con install: respalda sin preguntar lo que haya que reemplazar
       --help              muestra esta ayuda
+
+    Sin --index se usa el repositorio aurx-ports: https://github.com/aguil43/aurx-ports
 """.trimIndent()
 
 private class Usage(message: String) : Exception(message)
 
+/** [repository] es el que se usa sin --index. */
 class AurxCli(
     private val engine: AurxEngine,
     private val packages: AurxPackages,
     private val https: Https = Https(),
+    private val repository: Repository = DEFAULT_REPOSITORY,
 ) {
     /** [directory] es la carpeta desde la que se llamó. Devuelve el código de salida. */
     fun run(args: List<String>, directory: File, io: AurxIo): Int = try {
@@ -105,16 +109,18 @@ class AurxCli(
         val command = words.first()
         val operands = words.drop(1)
         if (backup && command != "install") throw Usage("--backup solo vale con install")
-        val index = indexArgument?.let { argument ->
-            if ("://" in argument) {
-                val url = indexUrl(argument) ?: throw Usage(
-                    "--index solo admite una ruta de la tablet o https://…/index.json, sin usuario, ? ni #",
-                )
-                IndexLocation(HttpsSource(url, io, https), "index.json", argument)
-            } else {
-                val file = file(argument)
-                IndexLocation(FolderSource(file.absoluteFile.parentFile ?: File("/")), file.name, file.path)
-            }
+        val chosen = indexArgument ?: repository.url
+        val index = if ("://" in chosen) {
+            val url = indexUrl(chosen) ?: throw Usage(
+                "--index solo admite una ruta de la tablet o https://…/index.json, sin usuario, ? ni #",
+            )
+            IndexLocation(HttpsSource(url, io, https), "index.json", chosen, repository.takeIf { indexArgument == null })
+        } else {
+            val file = file(chosen)
+            IndexLocation(
+                FolderSource(file.absoluteFile.parentFile ?: File("/")), file.name, file.path,
+                repository.takeIf { indexArgument == null },
+            )
         }
         fun load() = engine.load(index, key, io::checkCancelled)
         fun name() = operands.singleOrNull() ?: throw Usage("$command necesita el nombre de un paquete")

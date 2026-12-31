@@ -64,11 +64,8 @@ android {
     }
 }
 
-// NvimBinaryTest lee los binarios, el runtime y sus sumas, y AurxPilotTest el paquete piloto y sus fuentes:
-// que Gradle repita los tests si cambian.
+// NvimBinaryTest lee los binarios, el runtime y sus sumas: que Gradle repita los tests si cambian.
 tasks.withType<Test>().configureEach {
-    inputs.dir("src/main/assets/aurx")
-    inputs.dir("../tools/aurx/piloto")
     inputs.dir("src/main/jniLibs")
     inputs.dir("src/main/assets/nvim")
     inputs.file("../tools/nvim/SHA256SUMS")

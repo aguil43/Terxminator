@@ -53,15 +53,15 @@ class Tablet(val root: File) {
     }
 
     /** Un motor nuevo, como el de un proceso recién arrancado. */
-    fun engine(https: Https = Https()): Pair<AurxCli, AurxPackages> {
+    fun engine(https: Https = Https(), url: String? = null): Pair<AurxCli, AurxPackages> {
         val engine = AurxEngine(
-            BundledSource { File(repo, it).inputStream() }, listOf(key.line), SerialStore(File(state, "repos.json")), 6,
+            listOf(TrustedKey(key.line)), SerialStore(File(state, "repos.json")), 6,
         )
         val packages = AurxPackages(
             engine, home, state, { client }, setOf("aurx", "nvim"), listOf(system),
             clock = { LocalDateTime.of(2026, 12, 22, 10, 30, 0) }, checkpoint = { checkpoint() }, nanos = { nanos() },
         )
-        return AurxCli(engine, packages, https) to packages
+        return AurxCli(engine, packages, https, Repository("piloto", url ?: File(repo, "index.json").path)) to packages
     }
 
     private val running by lazy { engine().first }

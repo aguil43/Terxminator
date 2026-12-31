@@ -9,10 +9,15 @@ import java.util.Base64
  * Firma Ed25519 sobre los bytes exactos de index.json. Dos archivos de una línea:
  *   llave pública   aurx-key-v1 <id> <32 bytes en base64>
  *   index.json.sig  aurx-sig-v1 <id> <firma en base64>
- * El id son los primeros 16 hex del SHA-256 de la llave. Los escribe tools/aurx/firmar.py.
+ * El id son los primeros 16 hex del SHA-256 de la llave. Los escribe tools/firmar.py de aurx-ports.
  */
 
-class PublicKey private constructor(val id: String, private val parameters: Ed25519PublicKeyParameters) {
+/** [repository]: el único índice que puede firmar, o null si cualquiera. */
+class PublicKey private constructor(
+    val id: String,
+    val repository: String?,
+    private val parameters: Ed25519PublicKeyParameters,
+) {
     fun verifies(data: ByteArray, signature: ByteArray): Boolean = Ed25519Signer().run {
         init(false, parameters)
         update(data, 0, data.size)
@@ -20,7 +25,7 @@ class PublicKey private constructor(val id: String, private val parameters: Ed25
     }
 
     companion object {
-        fun parse(text: String): PublicKey {
+        fun parse(text: String, repository: String? = null): PublicKey {
             val (id, bytes) = fields(text, "aurx-key-v1", 32) ?: untrusted("La llave pública no tiene el formato esperado")
             if (id != keyId(bytes)) untrusted("El identificador de la llave no corresponde a su contenido")
             val parameters = try {
@@ -28,7 +33,7 @@ class PublicKey private constructor(val id: String, private val parameters: Ed25
             } catch (_: IllegalArgumentException) {
                 untrusted("La llave pública no es válida")
             }
-            return PublicKey(id, parameters)
+            return PublicKey(id, repository, parameters)
         }
     }
 }
@@ -36,12 +41,12 @@ class PublicKey private constructor(val id: String, private val parameters: Ed25
 internal fun keyId(key: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(key).take(8).joinToString("") { "%02x".format(it) }
 
-/** Lanza [AurxException] si [signature] (el contenido del .sig) no es de una de [keys] sobre [data]. */
-fun verifyIndex(data: ByteArray, signature: String, keys: List<PublicKey>) {
+/** La llave de [keys] que firmó [data]. Lanza [AurxException] si [signature] (el contenido del .sig) no es de ninguna. */
+fun verifyIndex(data: ByteArray, signature: String, keys: List<PublicKey>): PublicKey {
     val (id, bytes) = fields(signature, "aurx-sig-v1", 64) ?: untrusted("La firma del índice no tiene el formato esperado")
     val candidates = keys.filter { it.id == id }
     if (candidates.isEmpty()) untrusted("El índice está firmado con una llave que no es de confianza ($id)")
-    if (candidates.none { it.verifies(data, bytes) }) untrusted("La firma del índice no es válida")
+    return candidates.find { it.verifies(data, bytes) } ?: untrusted("La firma del índice no es válida")
 }
 
 /** El id y los [size] bytes de una línea `<tipo> <id> <base64>`, o null. */

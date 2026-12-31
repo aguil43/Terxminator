@@ -6,38 +6,45 @@ import java.io.FileNotFoundException
 
 internal const val MAX_INDEX = 5 * 1024 * 1024
 internal const val MAX_LINE_FILE = 1024
-private const val INDEX = "index.json"
 
 /**
- * Los repositorios: abrir un índice firmado. [bundled] es el índice que
- * viaja en la app; [trustedKeys], las líneas de las llaves de confianza; [appVersion], su versionCode.
+ * Los repositorios: abrir un índice firmado. [trustedKeys] son las llaves de confianza; [appVersion], el
+ * versionCode de la app.
  */
 class AurxEngine(
-    private val bundled: PackageSource,
-    private val trustedKeys: List<String>,
+    private val trustedKeys: List<TrustedKey>,
     private val serials: SerialStore,
     private val appVersion: Long,
 ) {
     /**
-     * El índice de la app o, si se da [index], ese, con su `.sig` al lado. [key] añade una llave de confianza
-     * solo esta vez. La firma se comprueba antes de interpretar nada. Los índices de [index] son de pruebas:
-     * no comprueban ni guardan el serial.
+     * El índice de [index], con su `.sig` al lado. [key] añade una llave de confianza solo esta vez. La firma se
+     * comprueba antes de interpretar nada. Los pedidos con --index son de pruebas: no comprueban ni guardan el
+     * serial. El predeterminado debe llamarse como se espera, porque el serial se guarda por nombre.
      */
-    fun load(index: IndexLocation?, key: File?, checkCancelled: () -> Unit = {}): Index {
-        val keys = trustedKeys.map(PublicKey::parse) + listOfNotNull(key?.let { readKey(it, checkCancelled) })
-        val source = source(index)
-        val name = index?.name ?: INDEX
+    fun load(index: IndexLocation, key: File?, checkCancelled: () -> Unit = {}): Index {
+        // La de --key, primero: vale para cualquier repositorio, aunque la app ya la tenga para uno solo.
+        val keys = listOfNotNull(key?.let { readKey(it, checkCancelled) }) +
+            trustedKeys.map { PublicKey.parse(it.line, it.repository) }
+        val source = index.source
+        val name = index.name
         val data = source.read(name, MAX_INDEX, checkCancelled)
-            ?: fail("No existe el índice: ${index?.label ?: name}")
+            ?: fail("No existe el índice: ${index.label}")
         val signature = source.read("$name.sig", MAX_LINE_FILE, checkCancelled)
             ?: throw AurxException(Exit.UNTRUSTED, "Falta la firma del índice ($name.sig)")
-        verifyIndex(data, signature.decodeToString(), keys)
+        val signer = verifyIndex(data, signature.decodeToString(), keys)
         checkCancelled()
-        return parseIndex(data).also { if (index == null) serials.accept(it.repository, it.serial) }
+        val parsed = parseIndex(data)
+        if (signer.repository != null && signer.repository != parsed.repository) {
+            throw AurxException(Exit.UNTRUSTED, "La llave ${signer.id} no puede firmar el repositorio «${parsed.repository}»")
+        }
+        if (index.repository != null) {
+            if (index.repository.name != parsed.repository) {
+                throw AurxException(Exit.UNTRUSTED, "El índice es de «${parsed.repository}», no de «${index.repository.name}»")
+            }
+            serials.accept(parsed.repository, parsed.serial)
+        }
+        return parsed
     }
-
-    /** De donde salen los paquetes de [load]: las rutas del índice son relativas a él. */
-    fun source(index: IndexLocation?): PackageSource = index?.source ?: bundled
 
     /** Lo que impide usar [entry] con esta versión de la app, o null. */
     fun incompatibility(entry: PackageEntry): String? =

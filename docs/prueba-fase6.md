@@ -1,5 +1,7 @@
 # Prueba corta de aurx en la tablet (Fase 6)
 
+> De la 1.5.0, con el paquete piloto dentro del APK. Desde la 1.6.0 `aurx` usa `aurx-ports` y no hay piloto.
+
 Unos 10 minutos, con el teclado magnético conectado. Se hace con cada APK que toque `aurx`, el paquete piloto o
 la shell local. El APK debe llevar el índice del piloto **firmado** (`index.json.sig`). Si algo falla, anotar el
 paso y abrir **Registro** (panel lateral, junto a «Sesiones») antes de cerrar la app.
